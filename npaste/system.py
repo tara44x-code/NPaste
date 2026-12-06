@@ -5,20 +5,19 @@ import sys
 from . import APP_NAME
 
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
+_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def resource_path(*parts: str) -> str:
     """Works both from source and from a PyInstaller .exe."""
-    base = getattr(sys, "_MEIPASS", os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    return os.path.join(base, *parts)
+    return os.path.join(getattr(sys, "_MEIPASS", _ROOT), *parts)
 
 
 def _launch_command() -> str:
     if getattr(sys, "frozen", False):
         return f'"{sys.executable}"'
     pyw = sys.executable.replace("python.exe", "pythonw.exe")
-    main = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "main.py")
-    return f'"{pyw}" "{main}"'
+    return f'"{pyw}" "{os.path.join(_ROOT, "main.py")}"'
 
 
 def is_autostart_enabled() -> bool:
@@ -51,10 +50,10 @@ _mutex = None
 
 
 def acquire_single_instance() -> bool:
-    """False if NeonPaste is already running."""
+    """False if NPASTE is already running."""
     global _mutex
     if sys.platform != "win32":
         return True
     import ctypes
-    _mutex = ctypes.windll.kernel32.CreateMutexW(None, False, f"Global\\{APP_NAME}_mutex")
+    _mutex = ctypes.windll.kernel32.CreateMutexW(None, False, f"Local\\{APP_NAME}_mutex")
     return ctypes.windll.kernel32.GetLastError() != 183  # ERROR_ALREADY_EXISTS

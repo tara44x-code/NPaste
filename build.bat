@@ -1,12 +1,11 @@
 @echo off
-REM Builds dist\NeonPaste.exe  (run from the project folder)
+REM Builds dist\NPASTE.exe  (run from the project folder)
 python -m pip install -r requirements.txt pyinstaller
 python -m PyInstaller --noconfirm --onefile --windowed ^
-  --name NeonPaste ^
+  --name NPASTE ^
   --icon assets\icon.ico ^
   --add-data "assets;assets" ^
-  --collect-all customtkinter ^
   main.py
 echo.
-echo Done: dist\NeonPaste.exe
+echo Done: dist\NPASTE.exe
 pause

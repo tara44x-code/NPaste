@@ -1,8 +1,9 @@
-name: Build NeonPaste.exe
+name: Build NPASTE.exe
 
 on:
   workflow_dispatch:
   push:
+    branches: [main]
     tags: ["v*"]
 
 permissions:
@@ -21,19 +22,24 @@ jobs:
       - name: Install dependencies
         run: python -m pip install -r requirements.txt pyinstaller
 
+      - name: Self-test (build the window and take a screenshot)
+        run: |
+          python main.py --selftest shot.jpg
+          python -c "import base64,textwrap;d=base64.b64encode(open('shot.jpg','rb').read()).decode();[print('B64:'+l) for l in textwrap.wrap(d,3000)]"
+
       - name: Build exe
         run: >
           python -m PyInstaller --noconfirm --onefile --windowed
-          --name NeonPaste --icon assets/icon.ico
-          --add-data "assets;assets" --collect-all customtkinter main.py
+          --name NPASTE --icon assets/icon.ico
+          --add-data "assets;assets" main.py
 
       - uses: actions/upload-artifact@v4
         with:
-          name: NeonPaste
-          path: dist/NeonPaste.exe
+          name: NPASTE
+          path: dist/NPASTE.exe
 
       - name: Attach to release
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/NeonPaste.exe
+          files: dist/NPASTE.exe

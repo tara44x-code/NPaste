@@ -1,4 +1,4 @@
-"""Saving / loading snippets to %APPDATA%/NeonPaste/snippets.json."""
+"""Saving / loading snippets to %APPDATA%/NPASTE/snippets.json."""
 import json
 import os
 import shutil
@@ -8,6 +8,7 @@ import uuid
 from dataclasses import asdict, dataclass, field, fields
 
 from . import APP_NAME
+from .keys import normalize
 
 
 def data_dir() -> str:
@@ -27,12 +28,14 @@ class Snippet:
     @classmethod
     def from_dict(cls, d: dict) -> "Snippet":
         allowed = {f.name for f in fields(cls)}
-        return cls(**{k: v for k, v in d.items() if k in allowed})
+        s = cls(**{k: v for k, v in d.items() if k in allowed})
+        s.hotkey = normalize(s.hotkey)
+        return s
 
 
-DEFAULT_SNIPPETS = [
-    Snippet("ترحيب", "السلام عليكم ورحمة الله وبركاته،\nتحية طيبة وبعد...", "ctrl+alt+1"),
-    Snippet("ختام رسمي", "مع فائق الشكر والتقدير.", "ctrl+alt+2"),
+DEFAULTS = [
+    ("ترحيب", "السلام عليكم ورحمة الله وبركاته،\nتحية طيبة وبعد...", "ctrl+alt+1"),
+    ("ختام رسمي", "مع فائق الشكر والتقدير.", "ctrl+alt+2"),
 ]
 
 
@@ -40,14 +43,23 @@ class Store:
     def __init__(self, path: str | None = None):
         self.path = path or os.path.join(data_dir(), "snippets.json")
         self.snippets: list[Snippet] = []
-        self.settings: dict = {"paused": False, "tray_hint_shown": False}
+        self.settings: dict = {"paused": False, "theme": "neon", "tray_hint_shown": False}
         self._lock = threading.Lock()
+        self._migrate_from_v1()
         self.load()
 
-    # ---------- persistence ----------
+    def _migrate_from_v1(self) -> None:
+        """v1 was called NeonPaste and kept its data in %APPDATA%/NeonPaste."""
+        if os.path.exists(self.path):
+            return
+        base = os.environ.get("APPDATA") or os.path.expanduser("~")
+        old = os.path.join(base, "NeonPaste", "snippets.json")
+        if os.path.exists(old):
+            shutil.copy(old, self.path)
+
     def load(self) -> None:
         if not os.path.exists(self.path):
-            self.snippets = [Snippet(s.title, s.text, s.hotkey) for s in DEFAULT_SNIPPETS]
+            self.snippets = [Snippet(t, x, h) for t, x, h in DEFAULTS]
             self.save()
             return
         try:
@@ -56,7 +68,6 @@ class Store:
             self.snippets = [Snippet.from_dict(s) for s in data.get("snippets", [])]
             self.settings.update(data.get("settings", {}))
         except (OSError, ValueError, TypeError):
-            # keep a copy of the broken file instead of losing it
             shutil.copy(self.path, self.path + f".broken-{int(time.time())}")
             self.snippets = []
 
@@ -68,8 +79,7 @@ class Store:
                            "settings": self.settings}, f, ensure_ascii=False, indent=2)
             os.replace(tmp, self.path)
 
-    # ---------- queries ----------
-    def get(self, sid: str) -> Snippet | None:
+    def get(self, sid: str | None) -> Snippet | None:
         return next((s for s in self.snippets if s.id == sid), None)
 
     def find_by_hotkey(self, hotkey: str, exclude_id: str | None = None) -> Snippet | None:
@@ -78,12 +88,10 @@ class Store:
 
     def next_free_hotkey(self) -> str:
         for n in "1234567890":
-            hk = f"ctrl+alt+{n}"
-            if not self.find_by_hotkey(hk):
-                return hk
+            if not self.find_by_hotkey(f"ctrl+alt+{n}"):
+                return f"ctrl+alt+{n}"
         return ""
 
-    # ---------- mutations ----------
     def upsert(self, snippet: Snippet) -> None:
         for i, s in enumerate(self.snippets):
             if s.id == snippet.id:

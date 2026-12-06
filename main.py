@@ -1,28 +1,63 @@
-"""NeonPaste – entry point.
+"""NPASTE – entry point.
 
-Run from source:   python main.py
+    python main.py                    normal run
+    python main.py --selftest out.jpg builds the window, saves a screenshot, exits
 """
+import os
 import sys
+import tempfile
 
 
-def main() -> None:
-    if sys.platform != "win32":
-        print("NeonPaste is designed for Windows.")
+def _app():
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QApplication
+    app = QApplication(sys.argv)
+    app.setApplicationName("NPASTE")
+    app.setLayoutDirection(Qt.RightToLeft)   # Arabic UI
+    return app
 
-    from neonpaste.system import acquire_single_instance
+
+def selftest(out_path: str) -> int:
+    os.environ["APPDATA"] = tempfile.mkdtemp()      # never touch real data
+    app = _app()
+    from npaste.keys import normalize, to_scan_steps, validate
+    from npaste.storage import Snippet, Store
+    from npaste.ui import MainWindow
+
+    assert normalize("Alt + CTRL + 1") == "ctrl+alt+1"
+    assert to_scan_steps("ctrl+alt+1") == (((29,), (56,), (2,)),)
+    assert validate("shift+a") and validate("ctrl+v") and not validate("ctrl+alt+5")
+
+    store = Store()
+    store.upsert(Snippet("القسم القانوني", "مديرية امن الافراد / القسم القانوني", "ctrl+alt+3"))
+    win = MainWindow(store, live=False)
+    win.show()
+    win.select(store.snippets[-1].id)
+    for _ in range(20):
+        app.processEvents()
+    ok = win.grab().save(out_path, quality=85)
+    print("selftest:", "OK" if ok else "screenshot failed")
+    return 0 if ok else 1
+
+
+def main() -> int:
+    if len(sys.argv) > 2 and sys.argv[1] == "--selftest":
+        return selftest(sys.argv[2])
+
+    from npaste.system import acquire_single_instance
+    app = _app()
     if not acquire_single_instance():
-        from tkinter import Tk, messagebox
-        root = Tk()
-        root.withdraw()
-        messagebox.showinfo("NeonPaste", "البرنامج شغال من قبل – شوف الأيقونة جنب الساعة.")
-        return
+        from PySide6.QtWidgets import QMessageBox
+        QMessageBox.information(None, "NPASTE", "البرنامج شغال من قبل – شوف الأيقونة جنب الساعة.")
+        return 0
 
-    from neonpaste.storage import Store
-    from neonpaste.ui import App
-
-    app = App(Store())
-    app.mainloop()
+    from npaste.storage import Store
+    from npaste.ui import MainWindow
+    app.setQuitOnLastWindowClosed(False)    # keep running in the tray
+    win = MainWindow(Store())
+    win.show()
+    return app.exec()
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

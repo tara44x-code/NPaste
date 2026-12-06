@@ -1,9 +1,10 @@
-"""Generates the NeonPaste icon (assets/icon.png + assets/icon.ico).
+"""Generates the NPASTE icon (assets/icon.png + assets/icon.ico).
 
-Run:  python tools/make_icon.py
+Run:  pip install pillow && python tools/make_icon.py
 """
 import os
-from PIL import Image, ImageDraw, ImageFilter
+
+from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 S = 1024
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -11,67 +12,68 @@ OUT = os.path.join(ROOT, "assets")
 
 CYAN = (0, 240, 255)
 MAGENTA = (255, 43, 214)
-BG_TOP = (18, 14, 40)
-BG_BOT = (6, 6, 14)
 
 
-def rounded_mask(size, radius):
-    m = Image.new("L", (size, size), 0)
-    ImageDraw.Draw(m).rounded_rectangle((0, 0, size - 1, size - 1), radius, fill=255)
-    return m
+def gradient(c1, c2, horizontal=False):
+    g = Image.new("RGB", (S, S))
+    d = ImageDraw.Draw(g)
+    for i in range(S):
+        t = i / (S - 1)
+        c = tuple(int(c1[k] * (1 - t) + c2[k] * t) for k in range(3))
+        d.line((i, 0, i, S) if horizontal else (0, i, S, i), fill=c)
+    return g
 
 
-def background():
-    bg = Image.new("RGB", (S, S))
-    d = ImageDraw.Draw(bg)
-    for y in range(S):
-        t = y / S
-        c = tuple(int(BG_TOP[i] * (1 - t) + BG_BOT[i] * t) for i in range(3))
-        d.line((0, y, S, y), fill=c)
-    return bg
+def n_shape(draw, width):
+    # a slightly slanted "N" drawn as one neon tube, plus the paste caret
+    pts = [(300, 760), (360, 270), (650, 750), (710, 260)]
+    draw.line(pts, fill=255, width=width, joint="curve")
+    for x, y in (pts[0], pts[-1]):
+        r = width // 2
+        draw.ellipse((x - r, y - r, x + r, y + r), fill=255)
+    # caret / cursor under the N
+    draw.rounded_rectangle((420, 820, 600, 820 + width), width // 2, fill=255)
 
 
-def neon_layer(draw_fn, color, width):
-    """Draws a shape as a neon tube: wide blurred glow + bright core."""
-    layer = Image.new("RGBA", (S, S), (0, 0, 0, 0))
-    for w, blur, alpha in ((width * 5, 60, 150), (width * 2.5, 22, 200), (width, 0, 255)):
-        tmp = Image.new("RGBA", (S, S), (0, 0, 0, 0))
-        draw_fn(ImageDraw.Draw(tmp), color + (alpha,), int(w))
+def neon():
+    color = gradient(CYAN, MAGENTA, horizontal=True)
+    out = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    for w, blur, alpha in ((150, 70, 0.55), (90, 28, 0.8), (54, 0, 1.0)):
+        m = Image.new("L", (S, S), 0)
+        n_shape(ImageDraw.Draw(m), w)
         if blur:
-            tmp = tmp.filter(ImageFilter.GaussianBlur(blur))
-        layer = Image.alpha_composite(layer, tmp)
-    # white-hot core
-    core = Image.new("RGBA", (S, S), (0, 0, 0, 0))
-    draw_fn(ImageDraw.Draw(core), (255, 255, 255, 230), max(2, int(width * 0.35)))
-    return Image.alpha_composite(layer, core)
-
-
-def clipboard(d, col, w):
-    d.rounded_rectangle((210, 250, 814, 870), 80, outline=col, width=w)
-    d.rounded_rectangle((372, 175, 652, 310), 46, outline=col, width=w)
-    d.ellipse((487, 205, 537, 255), outline=col, width=max(2, w // 2))
-    for y, x2 in ((430, 660), (540, 600), (650, 640), (760, 520)):
-        d.line((300, y, x2 - 220, y), fill=col, width=max(2, int(w * 0.8)))
-
-
-def bolt(d, col, w):
-    pts = [(640, 380), (520, 590), (620, 590), (560, 790), (730, 540), (625, 540), (640, 380)]
-    d.line(pts, fill=col, width=w, joint="curve")
+            m = m.filter(ImageFilter.GaussianBlur(blur))
+        m = m.point(lambda v: int(v * alpha))
+        layer = color.convert("RGBA")
+        layer.putalpha(m)
+        out = Image.alpha_composite(out, layer)
+    core = Image.new("L", (S, S), 0)
+    n_shape(ImageDraw.Draw(core), 18)
+    white = Image.new("RGBA", (S, S), (255, 255, 255, 0))
+    white.putalpha(core.point(lambda v: int(v * 0.85)))
+    return Image.alpha_composite(out, white)
 
 
 def main():
-    img = background().convert("RGBA")
-    img = Image.alpha_composite(img, neon_layer(clipboard, CYAN, 26))
-    img = Image.alpha_composite(img, neon_layer(bolt, MAGENTA, 24))
+    bg = gradient((24, 16, 48), (5, 5, 12)).convert("RGBA")
+    # faint grid for a "cyber" feel
+    grid = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    gd = ImageDraw.Draw(grid)
+    for i in range(0, S, 64):
+        gd.line((i, 0, i, S), fill=(139, 92, 246, 22), width=2)
+        gd.line((0, i, S, i), fill=(139, 92, 246, 22), width=2)
+    img = Image.alpha_composite(bg, grid)
+    img = Image.alpha_composite(img, neon())
 
-    # thin neon frame around the tile
     frame = Image.new("RGBA", (S, S), (0, 0, 0, 0))
-    ImageDraw.Draw(frame).rounded_rectangle((14, 14, S - 15, S - 15), 200,
-                                            outline=(139, 92, 246, 160), width=8)
-    img = Image.alpha_composite(img, frame.filter(ImageFilter.GaussianBlur(3)))
+    ImageDraw.Draw(frame).rounded_rectangle((10, 10, S - 11, S - 11), 210,
+                                            outline=(0, 240, 255, 140), width=10)
+    img = Image.alpha_composite(img, frame.filter(ImageFilter.GaussianBlur(4)))
 
+    mask = Image.new("L", (S, S), 0)
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, S - 1, S - 1), 220, fill=255)
     final = Image.new("RGBA", (S, S), (0, 0, 0, 0))
-    final.paste(img, (0, 0), rounded_mask(S, 220))
+    final.paste(img, (0, 0), ImageChops.multiply(mask, img.getchannel("A")))
 
     os.makedirs(OUT, exist_ok=True)
     final.save(os.path.join(OUT, "icon.png"))

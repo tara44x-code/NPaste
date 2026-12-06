@@ -1,0 +1,43 @@
+"""Global hotkeys (works in any app) using the `keyboard` package."""
+import threading
+
+from .keys import to_scan_steps
+
+
+class HotkeyManager:
+    def __init__(self, on_trigger):
+        self.on_trigger = on_trigger    # called with a snippet id, in a worker thread
+        self._handles: list = []
+        self.paused = False
+
+    def register_all(self, snippets) -> list:
+        """(Re)registers every snippet's hotkey. Returns snippets that failed."""
+        import keyboard
+        self.clear()
+        failed = []
+        if self.paused:
+            return failed
+        for s in snippets:
+            if not s.hotkey:
+                continue
+            try:
+                # suppress=True: the focused app never receives the combo itself
+                self._handles.append(keyboard.add_hotkey(
+                    to_scan_steps(s.hotkey), self._fire, args=(s.id,), suppress=True))
+            except Exception:  # noqa: BLE001
+                failed.append(s)
+        return failed
+
+    def clear(self) -> None:
+        if not self._handles:
+            return
+        import keyboard
+        for h in self._handles:
+            try:
+                keyboard.remove_hotkey(h)
+            except Exception:  # noqa: BLE001
+                pass
+        self._handles.clear()
+
+    def _fire(self, sid: str) -> None:
+        threading.Thread(target=self.on_trigger, args=(sid,), daemon=True).start()

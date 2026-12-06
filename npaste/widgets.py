@@ -1,0 +1,327 @@
+"""Custom widgets: Arabic-friendly text inputs, hotkey recorder, list items."""
+from PySide6.QtCore import QEvent, QRectF, QSize, Qt, Signal
+from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
+from PySide6.QtWidgets import (QAbstractButton, QApplication, QButtonGroup, QFrame,
+                               QHBoxLayout, QLabel, QLineEdit, QMenu, QPlainTextEdit,
+                               QPushButton, QVBoxLayout)
+
+from . import theme as T
+from .keys import MODIFIER_VKS, from_vk, parse, pretty
+
+# ---------------------------------------------------------------- text inputs
+# Ctrl+<key> by *virtual key*, so shortcuts still work with the Arabic layout.
+_VK_ACTIONS = {0x56: "paste", 0x43: "copy", 0x58: "cut", 0x41: "selectAll",
+               0x5A: "undo", 0x59: "redo"}
+_LATIN_KEYS = {Qt.Key_V, Qt.Key_C, Qt.Key_X, Qt.Key_A, Qt.Key_Z, Qt.Key_Y}
+
+
+def _vk_shortcut(widget, e) -> bool:
+    mods = e.modifiers()
+    if mods & Qt.ControlModifier and not mods & Qt.AltModifier and e.key() not in _LATIN_KEYS:
+        action = _VK_ACTIONS.get(e.nativeVirtualKey())
+        if action:
+            getattr(widget, action)()
+            return True
+    return False
+
+
+def _arabic_menu(widget, has_selection: bool, can_undo: bool) -> QMenu:
+    m = QMenu(widget)
+
+    def add(text, slot, enabled=True):
+        a = m.addAction(text)
+        a.triggered.connect(slot)
+        a.setEnabled(enabled)
+
+    add("تراجع", widget.undo, can_undo)
+    m.addSeparator()
+    add("قص", widget.cut, has_selection and not widget.isReadOnly())
+    add("نسخ", widget.copy, has_selection)
+    add("لصق", widget.paste, bool(QApplication.clipboard().text()) and not widget.isReadOnly())
+    m.addSeparator()
+    add("تحديد الكل", widget.selectAll)
+    return m
+
+
+class LineEdit(QLineEdit):
+    def keyPressEvent(self, e):
+        if not _vk_shortcut(self, e):
+            super().keyPressEvent(e)
+
+    def contextMenuEvent(self, e):
+        _arabic_menu(self, self.hasSelectedText(), self.isUndoAvailable()).exec(e.globalPos())
+
+
+class TextEdit(QPlainTextEdit):
+    def keyPressEvent(self, e):
+        if not _vk_shortcut(self, e):
+            super().keyPressEvent(e)
+
+    def contextMenuEvent(self, e):
+        _arabic_menu(self, self.textCursor().hasSelection(),
+                     self.document().isUndoAvailable()).exec(e.globalPos())
+
+
+# ---------------------------------------------------------------- small parts
+def label(text: str, name: str) -> QLabel:
+    lb = QLabel(text)
+    lb.setObjectName(name)
+    return lb
+
+
+def button(text: str, name: str = "", slot=None) -> QPushButton:
+    b = QPushButton(text)
+    if name:
+        b.setObjectName(name)
+    b.setCursor(Qt.PointingHandCursor)
+    if slot:
+        b.clicked.connect(slot)
+    return b
+
+
+class Segmented(QFrame):
+    """A row of mutually exclusive pill buttons."""
+    changed = Signal(int)
+
+    def __init__(self, options, parent=None):
+        super().__init__(parent)
+        self.setObjectName("segBox")
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(4, 4, 4, 4)
+        lay.setSpacing(4)
+        self.group = QButtonGroup(self)
+        for i, text in enumerate(options):
+            b = button(text, "seg")
+            b.setCheckable(True)
+            self.group.addButton(b, i)
+            lay.addWidget(b)
+        self.group.idClicked.connect(self.changed.emit)
+
+    def set_index(self, i: int) -> None:
+        self.group.button(i).setChecked(True)
+
+
+class SettingRow(QFrame):
+    def __init__(self, title: str, desc: str, control):
+        super().__init__()
+        self.setObjectName("row")
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(6, 14, 6, 14)
+        texts = QVBoxLayout()
+        texts.setSpacing(2)
+        texts.addWidget(label(title, "rowTitle"))
+        if desc:
+            d = label(desc, "rowDesc")
+            d.setWordWrap(True)
+            texts.addWidget(d)
+        lay.addLayout(texts, 1)
+        lay.addWidget(control, 0, Qt.AlignVCenter)
+
+
+def rounded(rect: QRectF, r: float) -> QPainterPath:
+    p = QPainterPath()
+    p.addRoundedRect(rect, r, r)
+    return p
+
+
+# ------------------------------------------------------------ hotkey recorder
+class HotkeyBox(QFrame):
+    """Click it, press a combo, and it reports the hotkey (layout independent)."""
+    recording_changed = Signal(bool)
+    captured = Signal(str)
+    rejected = Signal(str)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setFocusPolicy(Qt.ClickFocus)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setFixedHeight(48)
+        self.setMinimumWidth(280)
+        self.hotkey = ""
+        self.recording = False
+        self._hover = False
+
+    def set_hotkey(self, hk: str) -> None:
+        self.hotkey = hk
+        self.update()
+
+    # ----- recording
+    def start(self):
+        if self.recording:
+            return
+        self.recording = True
+        self.setFocus()
+        self.grabKeyboard()
+        self.recording_changed.emit(True)
+        self.update()
+
+    def stop(self):
+        if not self.recording:
+            return
+        self.recording = False
+        self.releaseKeyboard()
+        self.recording_changed.emit(False)
+        self.update()
+
+    def mousePressEvent(self, e):
+        self.stop() if self.recording else self.start()
+
+    def focusOutEvent(self, e):
+        self.stop()
+        super().focusOutEvent(e)
+
+    def event(self, e):
+        if self.recording and e.type() == QEvent.KeyPress and e.key() in (Qt.Key_Tab, Qt.Key_Backtab):
+            self.keyPressEvent(e)
+            return True
+        return super().event(e)
+
+    def keyPressEvent(self, e):
+        if not self.recording:
+            return super().keyPressEvent(e)
+        vk = e.nativeVirtualKey()
+        mods = e.modifiers()
+        if e.key() == Qt.Key_Escape and not mods:
+            self.stop()
+            return
+        if vk in MODIFIER_VKS or e.key() in (Qt.Key_Control, Qt.Key_Alt, Qt.Key_Shift, Qt.Key_Meta):
+            return  # wait for the real key
+        hk = from_vk(vk, bool(mods & Qt.ControlModifier), bool(mods & Qt.AltModifier),
+                     bool(mods & Qt.ShiftModifier), bool(mods & Qt.MetaModifier))
+        self.stop()
+        if hk is None:
+            self.rejected.emit("هذا الزر غير مدعوم – استخدم رقم أو حرف أو F1–F12")
+        else:
+            self.captured.emit(hk)
+
+    def enterEvent(self, e):
+        self._hover = True
+        self.update()
+
+    def leaveEvent(self, e):
+        self._hover = False
+        self.update()
+
+    # ----- drawing
+    def paintEvent(self, e):
+        c = T.C
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        r = QRectF(self.rect()).adjusted(1, 1, -1, -1)
+        border = c["ACCENT2"] if self.recording else (c["ACCENT"] if self._hover else c["BORDER"])
+        p.setPen(QPen(QColor(border), 2))
+        p.setBrush(QColor(c["CARD"]))
+        p.drawRoundedRect(r, 12, 12)
+
+        if self.recording:
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(c["DANGER"]))
+            p.drawEllipse(QRectF(r.right() - 26, r.center().y() - 5, 10, 10))
+            self._text(p, r.adjusted(0, 0, -34, 0), "اضغط الاختصار الآن…  (Esc للإلغاء)",
+                       c["ACCENT2"], 14, True)
+            return
+        parsed = parse(self.hotkey)
+        if not parsed:
+            self._text(p, r, "اضغط هنا وسجّل اختصار", c["MUTED"], 14, False)
+            return
+
+        # key caps, always drawn left-to-right
+        names = pretty(self.hotkey).split(" + ")
+        f = QFont(T.FONT_TITLE)
+        f.setPixelSize(15)
+        f.setBold(True)
+        p.setFont(f)
+        fm = p.fontMetrics()
+        widths = [max(34, fm.horizontalAdvance(n) + 22) for n in names]
+        total = sum(widths) + 14 * (len(names) - 1)
+        x = r.center().x() - total / 2
+        for i, (n, w) in enumerate(zip(names, widths)):
+            cap = QRectF(x, r.top() + 8, w, r.height() - 16)
+            last = i == len(names) - 1
+            p.setPen(QPen(QColor(c["ACCENT"] if last else c["BORDER"]), 2))
+            p.setBrush(QColor(c["ACCENT"] if last else c["CARD_HOVER"]))
+            p.drawRoundedRect(cap, 7, 7)
+            p.setPen(QColor(c["ON_ACCENT"] if last else c["TEXT"]))
+            p.drawText(cap, Qt.AlignCenter, n)
+            x += w
+            if not last:
+                p.setPen(QColor(c["MUTED"]))
+                p.drawText(QRectF(x, cap.top(), 14, cap.height()), Qt.AlignCenter, "+")
+                x += 14
+
+    @staticmethod
+    def _text(p, r, text, color, size, bold):
+        f = QFont(T.FONT)
+        f.setPixelSize(size)
+        f.setBold(bold)
+        p.setFont(f)
+        p.setPen(QColor(color))
+        p.drawText(r, Qt.AlignCenter, text)
+
+
+# ---------------------------------------------------------------- list item
+class SnippetItem(QAbstractButton):
+    def __init__(self, snippet, parent=None):
+        super().__init__(parent)
+        self.sid = snippet.id
+        self.title = snippet.title or "(بدون عنوان)"
+        self.preview = " ".join(snippet.text.split())
+        self.hk = pretty(snippet.hotkey)
+        self.setCheckable(True)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setFixedHeight(66)
+        self._hover = False
+
+    def sizeHint(self):
+        return QSize(260, 66)
+
+    def enterEvent(self, e):
+        self._hover = True
+        self.update()
+
+    def leaveEvent(self, e):
+        self._hover = False
+        self.update()
+
+    def paintEvent(self, e):
+        c = T.C
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        r = QRectF(self.rect()).adjusted(2, 3, -2, -3)
+        active = self.isChecked()
+        bg = c["CARD_ACTIVE"] if active else (c["CARD_HOVER"] if self._hover else c["CARD"])
+        p.setPen(QPen(QColor(c["ACCENT"] if active else bg), 2))
+        p.setBrush(QColor(bg))
+        p.drawRoundedRect(r, 12, 12)
+
+        rtl = self.layoutDirection() == Qt.RightToLeft
+        start = Qt.AlignRight if rtl else Qt.AlignLeft
+        end = Qt.AlignLeft if rtl else Qt.AlignRight
+
+        # hotkey badge on the end side
+        f = QFont(T.FONT_TITLE)
+        f.setPixelSize(13)
+        f.setBold(True)
+        p.setFont(f)
+        badge = self.hk or "—"
+        bw = p.fontMetrics().horizontalAdvance(badge) + 4
+        inner = r.adjusted(14, 0, -14, 0)
+        p.setPen(QColor(c["ACCENT2"] if self.hk else c["MUTED"]))
+        p.drawText(inner, end | Qt.AlignVCenter, badge)
+
+        text_rect = inner.adjusted(0, 0, -(bw + 12), 0) if not rtl else inner.adjusted(bw + 12, 0, 0, 0)
+        tf = QFont(T.FONT)
+        tf.setPixelSize(15)
+        tf.setBold(True)
+        p.setFont(tf)
+        p.setPen(QColor(c["TEXT"]))
+        top = QRectF(text_rect.left(), r.top() + 9, text_rect.width(), 24)
+        p.drawText(top, start | Qt.AlignVCenter,
+                   p.fontMetrics().elidedText(self.title, Qt.ElideRight, int(top.width())))
+        sf = QFont(T.FONT)
+        sf.setPixelSize(12)
+        p.setFont(sf)
+        p.setPen(QColor(c["MUTED"]))
+        bottom = QRectF(text_rect.left(), r.top() + 33, text_rect.width(), 20)
+        p.drawText(bottom, start | Qt.AlignVCenter,
+                   p.fontMetrics().elidedText(self.preview, Qt.ElideRight, int(bottom.width())))
