@@ -152,7 +152,8 @@ class MainWindow(QWidget):
 
         self.list_host = QWidget()
         self.list_host.setAttribute(Qt.WA_StyledBackground, True)
-        self.list_host.setStyleSheet("background: transparent;")
+        self.list_host.setObjectName("listHost")
+        self.list_host.setStyleSheet("#listHost { background: transparent; }")
         self.list_lay = QVBoxLayout(self.list_host)
         self.list_lay.setContentsMargins(0, 0, 4, 0)
         self.list_lay.setSpacing(2)
@@ -200,8 +201,9 @@ class MainWindow(QWidget):
         area = QScrollArea()
         area.setWidgetResizable(True)
         area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        page.setObjectName("scrollPage")
         page.setAttribute(Qt.WA_StyledBackground, True)
-        page.setStyleSheet("background: transparent;")
+        page.setStyleSheet("#scrollPage { background: transparent; }")
         area.setWidget(page)
         area.viewport().setAutoFillBackground(False)
         return area
@@ -230,10 +232,9 @@ class MainWindow(QWidget):
         v.addLayout(top)
 
         v.addSpacing(4)
+        v.addWidget(label("النص اللي ينلصق", "label"))
         bar = QHBoxLayout()
         bar.setSpacing(6)
-        bar.addWidget(label("النص اللي ينلصق", "label"))
-        bar.addStretch(1)
         self.rich_seg = Segmented(["نص عادي", "مع التنسيق"])
         self.rich_seg.changed.connect(lambda i: self._set_rich(i == 1))
         bar.addWidget(self.rich_seg)
@@ -259,6 +260,7 @@ class MainWindow(QWidget):
             a = var_menu.addAction(f"{name}    {token}")
             a.triggered.connect(lambda _=False, t=token: self.text_edit.insertPlainText(t))
         var_btn.setMenu(var_menu)
+        bar.addStretch(1)
         bar.addWidget(var_btn)
         v.addLayout(bar)
 
@@ -513,7 +515,7 @@ class MainWindow(QWidget):
         return "" if g in (ALL_GROUPS, NO_GROUP) else g
 
     def _update_usage(self, s):
-        if s and s.uses:
+        if s and s.uses and s.last_used:
             when = time.strftime("%Y/%m/%d", time.localtime(s.last_used))
             self.usage_label.setText(f"استُخدم {s.uses} مرة · آخر مرة {when}")
         else:
