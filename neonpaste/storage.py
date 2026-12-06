@@ -1,0 +1,98 @@
+"""Saving / loading snippets to %APPDATA%/NeonPaste/snippets.json."""
+import json
+import os
+import shutil
+import threading
+import time
+import uuid
+from dataclasses import asdict, dataclass, field, fields
+
+from . import APP_NAME
+
+
+def data_dir() -> str:
+    base = os.environ.get("APPDATA") or os.path.expanduser("~")
+    path = os.path.join(base, APP_NAME)
+    os.makedirs(path, exist_ok=True)
+    return path
+
+
+@dataclass
+class Snippet:
+    title: str
+    text: str
+    hotkey: str = ""
+    id: str = field(default_factory=lambda: uuid.uuid4().hex)
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "Snippet":
+        allowed = {f.name for f in fields(cls)}
+        return cls(**{k: v for k, v in d.items() if k in allowed})
+
+
+DEFAULT_SNIPPETS = [
+    Snippet("ترحيب", "السلام عليكم ورحمة الله وبركاته،\nتحية طيبة وبعد...", "ctrl+alt+1"),
+    Snippet("ختام رسمي", "مع فائق الشكر والتقدير.", "ctrl+alt+2"),
+]
+
+
+class Store:
+    def __init__(self, path: str | None = None):
+        self.path = path or os.path.join(data_dir(), "snippets.json")
+        self.snippets: list[Snippet] = []
+        self.settings: dict = {"paused": False, "tray_hint_shown": False}
+        self._lock = threading.Lock()
+        self.load()
+
+    # ---------- persistence ----------
+    def load(self) -> None:
+        if not os.path.exists(self.path):
+            self.snippets = [Snippet(s.title, s.text, s.hotkey) for s in DEFAULT_SNIPPETS]
+            self.save()
+            return
+        try:
+            with open(self.path, encoding="utf-8") as f:
+                data = json.load(f)
+            self.snippets = [Snippet.from_dict(s) for s in data.get("snippets", [])]
+            self.settings.update(data.get("settings", {}))
+        except (OSError, ValueError, TypeError):
+            # keep a copy of the broken file instead of losing it
+            shutil.copy(self.path, self.path + f".broken-{int(time.time())}")
+            self.snippets = []
+
+    def save(self) -> None:
+        with self._lock:
+            tmp = self.path + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump({"snippets": [asdict(s) for s in self.snippets],
+                           "settings": self.settings}, f, ensure_ascii=False, indent=2)
+            os.replace(tmp, self.path)
+
+    # ---------- queries ----------
+    def get(self, sid: str) -> Snippet | None:
+        return next((s for s in self.snippets if s.id == sid), None)
+
+    def find_by_hotkey(self, hotkey: str, exclude_id: str | None = None) -> Snippet | None:
+        return next((s for s in self.snippets
+                     if s.hotkey and s.hotkey == hotkey and s.id != exclude_id), None)
+
+    def next_free_hotkey(self) -> str:
+        for n in "1234567890":
+            hk = f"ctrl+alt+{n}"
+            if not self.find_by_hotkey(hk):
+                return hk
+        return ""
+
+    # ---------- mutations ----------
+    def upsert(self, snippet: Snippet) -> None:
+        for i, s in enumerate(self.snippets):
+            if s.id == snippet.id:
+                self.snippets[i] = snippet
+                break
+        else:
+            self.snippets.append(snippet)
+        self.save()
+
+    def delete(self, sid: str) -> None:
+        self.snippets = [s for s in self.snippets if s.id != sid]
+        self.save()
