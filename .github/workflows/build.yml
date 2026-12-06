@@ -29,6 +29,8 @@ jobs:
 
       - name: End-to-end paste test
         continue-on-error: true
+        env:
+          PYTHONIOENCODING: utf-8
         run: python tests/e2e_paste.py
 
       - name: Build exe
