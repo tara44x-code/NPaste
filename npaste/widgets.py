@@ -132,14 +132,14 @@ class HotkeyBox(QFrame):
     rejected = Signal(str)
 
     def __init__(self, parent=None):
+        self.hotkey = ""
+        self.recording = False
+        self._hover = False
         super().__init__(parent)
         self.setFocusPolicy(Qt.ClickFocus)
         self.setCursor(Qt.PointingHandCursor)
         self.setFixedHeight(48)
         self.setMinimumWidth(280)
-        self.hotkey = ""
-        self.recording = False
-        self._hover = False
 
     def set_hotkey(self, hk: str) -> None:
         self.hotkey = hk
@@ -171,7 +171,7 @@ class HotkeyBox(QFrame):
         super().focusOutEvent(e)
 
     def event(self, e):
-        if self.recording and e.type() == QEvent.KeyPress and e.key() in (Qt.Key_Tab, Qt.Key_Backtab):
+        if getattr(self, "recording", False) and e.type() == QEvent.KeyPress and e.key() in (Qt.Key_Tab, Qt.Key_Backtab):
             self.keyPressEvent(e)
             return True
         return super().event(e)
@@ -262,6 +262,7 @@ class HotkeyBox(QFrame):
 # ---------------------------------------------------------------- list item
 class SnippetItem(QAbstractButton):
     def __init__(self, snippet, parent=None):
+        self._hover = False
         super().__init__(parent)
         self.sid = snippet.id
         self.title = snippet.title or "(بدون عنوان)"
@@ -270,7 +271,6 @@ class SnippetItem(QAbstractButton):
         self.setCheckable(True)
         self.setCursor(Qt.PointingHandCursor)
         self.setFixedHeight(66)
-        self._hover = False
 
     def sizeHint(self):
         return QSize(260, 66)
