@@ -24,6 +24,12 @@ class Snippet:
     text: str
     hotkey: str = ""
     abbr: str = ""          # free shortcut word, e.g. «شعبة١» + Space
+    group: str = ""         # folder / category
+    rich: bool = False      # paste with formatting
+    html: str = ""          # QTextEdit html when rich
+    uses: int = 0
+    last_used: float = 0.0
+    created: float = field(default_factory=time.time)
     id: str = field(default_factory=lambda: uuid.uuid4().hex)
 
     @classmethod
@@ -45,10 +51,16 @@ class Store:
     def __init__(self, path: str | None = None):
         self.path = path or os.path.join(data_dir(), "snippets.json")
         self.snippets: list[Snippet] = []
-        self.settings: dict = {"paused": False, "theme": "neon", "tray_hint_shown": False}
+        self.settings: dict = {"paused": False, "theme": "neon", "tray_hint_shown": False,
+                               "palette_hotkey": "ctrl+alt+space", "cursor_keys": "auto",
+                               "sort": "usage"}
         self._lock = threading.Lock()
         self._migrate_from_v1()
         self.load()
+        try:
+            self.daily_backup()
+        except OSError:
+            pass
 
     def _migrate_from_v1(self) -> None:
         """v1 was called NeonPaste and kept its data in %APPDATA%/NeonPaste."""
@@ -112,3 +124,96 @@ class Store:
     def delete(self, sid: str) -> None:
         self.snippets = [s for s in self.snippets if s.id != sid]
         self.save()
+
+    # ------------------------------------------------------------ groups / usage
+    def groups(self) -> list[str]:
+        return sorted({s.group for s in self.snippets if s.group})
+
+    def mark_used(self, sid: str) -> None:
+        s = self.get(sid)
+        if s:
+            s.uses += 1
+            s.last_used = time.time()
+            self.save()
+
+    # ------------------------------------------------------------ export / import
+    def export_to(self, path: str) -> int:
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump({"app": APP_NAME, "snippets": [asdict(s) for s in self.snippets]},
+                      f, ensure_ascii=False, indent=2)
+        return len(self.snippets)
+
+    def import_from(self, path: str) -> tuple[int, int]:
+        """Adds the file's snippets. Hotkeys / words already in use are cleared
+        on the imported copy. Returns (added, conflicts)."""
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        items = data.get("snippets", data) if isinstance(data, dict) else data
+        if not isinstance(items, list):
+            raise ValueError("not an NPASTE file")
+        self.backup_now("before-import")
+        added = conflicts = 0
+        from .expander import norm
+        for d in items:
+            s = Snippet.from_dict(d)
+            s.id, s.uses, s.last_used = uuid.uuid4().hex, 0, 0.0
+            if s.hotkey and self.find_by_hotkey(s.hotkey):
+                s.hotkey, conflicts = "", conflicts + 1
+            if s.abbr and self.find_by_abbr(s.abbr):
+                s.abbr, conflicts = "", conflicts + 1
+            if any(x.title == s.title and x.text == s.text for x in self.snippets):
+                continue  # exact duplicate
+            self.snippets.append(s)
+            added += 1
+        self.save()
+        return added, conflicts
+
+    # ------------------------------------------------------------ backups
+    def backup_dir(self) -> str:
+        d = os.path.join(os.path.dirname(self.path), "backups")
+        os.makedirs(d, exist_ok=True)
+        return d
+
+    def daily_backup(self, keep: int = 30) -> None:
+        if not os.path.exists(self.path) or not self.snippets:
+            return
+        target = os.path.join(self.backup_dir(), f"snippets-{time.strftime('%Y-%m-%d')}.json")
+        if not os.path.exists(target):
+            shutil.copy(self.path, target)
+        daily = sorted(f for f in os.listdir(self.backup_dir())
+                       if f.startswith("snippets-") and f.count("-") == 3)
+        for old in daily[:-keep]:
+            os.remove(os.path.join(self.backup_dir(), old))
+
+    def backup_now(self, reason: str) -> None:
+        if os.path.exists(self.path) and self.snippets:
+            name = f"manual-{time.strftime('%Y-%m-%d_%H%M%S')}-{reason}.json"
+            shutil.copy(self.path, os.path.join(self.backup_dir(), name))
+
+    def list_backups(self) -> list[tuple[str, str, int]]:
+        """[(path, label, count)], newest first."""
+        out = []
+        for f in os.listdir(self.backup_dir()):
+            if not f.endswith(".json"):
+                continue
+            path = os.path.join(self.backup_dir(), f)
+            try:
+                with open(path, encoding="utf-8") as fh:
+                    n = len(json.load(fh).get("snippets", []))
+            except (OSError, ValueError, AttributeError):
+                continue
+            stamp = time.strftime("%Y/%m/%d  %H:%M", time.localtime(os.path.getmtime(path)))
+            kind = "قبل الاستيراد" if "before-import" in f else (
+                "قبل الاسترجاع" if "before-restore" in f else "يومية")
+            out.append((path, f"{stamp}  ·  {n} موضوع  ·  {kind}", os.path.getmtime(path)))
+        out.sort(key=lambda x: x[2], reverse=True)
+        return [(p, label, 0) for p, label, _ in out]
+
+    def restore(self, path: str) -> int:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        snippets = [Snippet.from_dict(s) for s in data.get("snippets", [])]
+        self.backup_now("before-restore")
+        self.snippets = snippets
+        self.save()
+        return len(snippets)

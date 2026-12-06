@@ -57,3 +57,34 @@ def acquire_single_instance() -> bool:
     import ctypes
     _mutex = ctypes.windll.kernel32.CreateMutexW(None, False, f"Local\\{APP_NAME}_mutex")
     return ctypes.windll.kernel32.GetLastError() != 183  # ERROR_ALREADY_EXISTS
+
+
+# ------------------------------------------------------------ window focus
+def get_foreground() -> int:
+    if sys.platform != "win32":
+        return 0
+    import ctypes
+    return ctypes.windll.user32.GetForegroundWindow() or 0
+
+
+def force_foreground(hwnd: int) -> None:
+    """Bring a window to the front even when our process is not the active one
+    (Windows normally refuses; attaching to the active thread's input allows it)."""
+    if sys.platform != "win32" or not hwnd:
+        return
+    import ctypes
+    from ctypes import wintypes
+    u, k = ctypes.windll.user32, ctypes.windll.kernel32
+    u.GetWindowThreadProcessId.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.DWORD))
+    u.GetForegroundWindow.restype = wintypes.HWND
+    fg = u.GetForegroundWindow()
+    fg_tid = u.GetWindowThreadProcessId(fg, None) if fg else 0
+    me = k.GetCurrentThreadId()
+    attached = bool(fg_tid and fg_tid != me and u.AttachThreadInput(fg_tid, me, True))
+    try:
+        u.ShowWindow(wintypes.HWND(hwnd), 5)          # SW_SHOW
+        u.BringWindowToTop(wintypes.HWND(hwnd))
+        u.SetForegroundWindow(wintypes.HWND(hwnd))
+    finally:
+        if attached:
+            u.AttachThreadInput(fg_tid, me, False)

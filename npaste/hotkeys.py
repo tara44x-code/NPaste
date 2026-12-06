@@ -10,13 +10,21 @@ class HotkeyManager:
         self._handles: list = []
         self.paused = False
 
-    def register_all(self, snippets) -> list:
-        """(Re)registers every snippet's hotkey. Returns snippets that failed."""
+    def register_all(self, snippets, extra=()) -> list:
+        """(Re)registers every snippet's hotkey, plus `extra` (hotkey, callback)
+        pairs such as the quick-search palette. Returns snippets that failed."""
         import keyboard
         self.clear()
         failed = []
         if self.paused:
             return failed
+        for hk, cb in extra:
+            if hk:
+                try:
+                    self._handles.append(keyboard.add_hotkey(
+                        to_scan_codes(hk), cb, suppress=True))
+                except Exception:  # noqa: BLE001
+                    pass
         for s in snippets:
             if not s.hotkey:
                 continue

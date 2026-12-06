@@ -1,7 +1,7 @@
 """NPASTE – entry point.
 
     python main.py                    normal run
-    python main.py --selftest out.jpg builds the window, saves a screenshot, exits
+    python main.py --selftest DIR     builds the UI, checks the logic, saves screenshots
 """
 import os
 import sys
@@ -17,34 +17,94 @@ def _app():
     return app
 
 
-def selftest(out_path: str) -> int:
-    os.environ["APPDATA"] = tempfile.mkdtemp()      # never touch real data
-    app = _app()
+def _logic_checks():
+    from datetime import datetime
+
     import keyboard
+    from npaste.clipboard import cf_html, qt_html_to_fragment
+    from npaste.expander import norm
     from npaste.keys import normalize, to_scan_codes, validate
+    from npaste.textvars import render
+
+    assert normalize("Alt + CTRL + 1") == "ctrl+alt+1"
+    assert keyboard.parse_hotkey_combinations(to_scan_codes("ctrl+alt+1")) == (((2, 29, 56),),)
+    assert keyboard.parse_hotkey_combinations(to_scan_codes("ctrl+alt+space")) == (((29, 56, 57),),)
+    assert validate("shift+a") and validate("ctrl+v") and not validate("ctrl+alt+5")
+    assert norm("شعبة١") == norm("شعبة1") == "شعبة1"
+
+    now = datetime(2026, 12, 7, 14, 5)
+    t, h, back, rtl = render("الى / {هنا}\nبتاريخ {التاريخ} {الوقت} {اليوم}", None, now)
+    assert t == "الى / \nبتاريخ 7/12/2026 2:05 م الاثنين", t
+    assert back == len("\nبتاريخ 7/12/2026 2:05 م الاثنين") and rtl
+    t, h, back, rtl = render("ab{cursor}cd", "<b>ab{cursor}cd</b>", now)
+    assert (t, h, back, rtl) == ("abcd", "<b>abcd</b>", 2, False)
+
+    frag = qt_html_to_fragment("<html><body style='x'><p><b>نص</b></p></body></html>")
+    assert frag == '<div dir="rtl"><p><b>نص</b></p></div>', frag
+    raw = cf_html(frag)
+    head = raw.decode("utf-8")
+    sf = int(head.split("StartFragment:")[1][:10])
+    ef = int(head.split("EndFragment:")[1][:10])
+    assert raw[sf:ef].decode("utf-8") == frag
+    print("logic checks: OK")
+
+
+def selftest(out_dir: str) -> int:
+    os.environ["APPDATA"] = tempfile.mkdtemp()      # never touch real data
+    os.makedirs(out_dir, exist_ok=True)
+    app = _app()
+    _logic_checks()
+
     from npaste.storage import Snippet, Store
     from npaste.ui import MainWindow
 
-    assert normalize("Alt + CTRL + 1") == "ctrl+alt+1"
-    assert to_scan_codes("ctrl+alt+1") == (29, 56, 2)
-    # keyboard must see ONE combination of three keys held together
-    parsed = keyboard.parse_hotkey_combinations(to_scan_codes("ctrl+alt+1"))
-    print("hotkey parse:", parsed)
-    assert parsed == (((2, 29, 56),),), parsed
-    assert keyboard.parse_hotkey_combinations(to_scan_codes("ctrl+1")) == (((2, 29),),)
-    assert validate("shift+a") and validate("ctrl+v") and not validate("ctrl+alt+5")
-
     store = Store()
-    from npaste.expander import norm
-    assert norm("شعبة١") == norm("شعبة1") == "شعبة1"
     assert store.snippets == []                      # starts empty
-    store.upsert(Snippet("القسم القانوني", "مديرية امن الافراد / القسم القانوني", "ctrl+1", "شعبة١"))
+    a = Snippet("القسم القانوني", "مديرية امن الافراد / القسم القانوني\nبتاريخ {التاريخ}",
+                "ctrl+1", "شعبة١", group="الكتب الرسمية")
+    a.uses = 12
+    store.upsert(a)
+    store.upsert(Snippet("ختام", "مع التقدير.", "", "ختام١", group="الكتب الرسمية"))
+    store.upsert(Snippet("رقم الهاتف", "0770 000 0000", "ctrl+alt+9", "هاتف١"))
+
+    # export / import / backup round trip
+    exp = os.path.join(os.environ["APPDATA"], "export.json")
+    assert store.export_to(exp) == 3
+    other = Store(os.path.join(os.environ["APPDATA"], "other.json"))
+    other.upsert(Snippet("x", "y", "ctrl+1", "شعبة1"))
+    added, conflicts = other.import_from(exp)
+    assert (added, conflicts) == (3, 2), (added, conflicts)
+    store.daily_backup()
+    assert store.list_backups(), "no backup made"
+    print("storage checks: OK")
+
     win = MainWindow(store, live=False)
     win.show()
-    win.select(store.snippets[-1].id)
+    win.select(a.id)
+    win.text_edit.set_content(a.text, "", False)
+    win.rich_seg.set_index(1)
+    win._set_rich(True)
+    cur = win.text_edit.textCursor()
+    cur.setPosition(0)
+    cur.setPosition(6, cur.KeepAnchor)
+    win.text_edit.setTextCursor(cur)
+    win._fmt_bold()
     for _ in range(20):
         app.processEvents()
-    ok = win.grab().save(out_path, quality=85)
+    ok = win.grab().save(os.path.join(out_dir, "1-editor.jpg"), quality=85)
+
+    win.tab_group.button(1).click()
+    for _ in range(10):
+        app.processEvents()
+    ok &= win.grab().save(os.path.join(out_dir, "2-settings.jpg"), quality=85)
+
+    win.palette.open_for(0)
+    win.palette.search.setText("شعبة")
+    for _ in range(10):
+        app.processEvents()
+    ok &= win.palette.grab().save(os.path.join(out_dir, "3-palette.jpg"), quality=85)
+    assert win.palette.list.count() == 1
+
     print("selftest:", "OK" if ok else "screenshot failed")
     return 0 if ok else 1
 

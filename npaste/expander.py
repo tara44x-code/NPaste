@@ -9,7 +9,6 @@ import sys
 import threading
 import time
 
-from .paster import paste_text
 
 ARABIC_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
 
@@ -76,9 +75,11 @@ else:
 
 
 class Expander:
-    def __init__(self, ignore_own_window: bool = True):
+    def __init__(self, on_fire, ignore_own_window: bool = True):
+        """on_fire(snippet_id) pastes the snippet (called in a worker thread)."""
+        self.on_fire = on_fire
         self.ignore_own_window = ignore_own_window
-        self.words: dict[str, str] = {}   # normalized word -> text
+        self.words: dict[str, str] = {}   # normalized word -> snippet id
         self.word = ""
         self.busy = False
         self._hook = None
@@ -86,7 +87,7 @@ class Expander:
         self._own_pid = os.getpid()
 
     def set_words(self, snippets) -> None:
-        self.words = {norm(s.abbr): s.text for s in snippets if getattr(s, "abbr", "")}
+        self.words = {norm(s.abbr): s.id for s in snippets if getattr(s, "abbr", "")}
 
     def start(self) -> None:
         if self._hook is None and sys.platform == "win32":
@@ -129,10 +130,10 @@ class Expander:
 
         if sc in (SC_SPACE, SC_ENTER, SC_TAB):
             word, self.word = self.word, ""
-            text = self.words.get(norm(word)) if word else None
-            if text is not None and not (self.ignore_own_window and pid == self._own_pid):
+            sid = self.words.get(norm(word)) if word else None
+            if sid is not None and not (self.ignore_own_window and pid == self._own_pid):
                 self.busy = True
-                threading.Thread(target=self._expand, args=(len(word), text), daemon=True).start()
+                threading.Thread(target=self._expand, args=(len(word), sid), daemon=True).start()
                 return False                 # swallow the space
             return True
         if sc == SC_BACKSPACE:
@@ -146,10 +147,10 @@ class Expander:
             self.word = ""
         return True
 
-    def _expand(self, length: int, text: str) -> None:
+    def _expand(self, length: int, sid: str) -> None:
         try:
             time.sleep(0.02)
             _backspace(length)
-            paste_text(text)
+            self.on_fire(sid)
         finally:
             self.busy = False

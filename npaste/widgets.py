@@ -2,8 +2,8 @@
 from PySide6.QtCore import QEvent, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (QAbstractButton, QApplication, QButtonGroup, QFrame,
-                               QHBoxLayout, QLabel, QLineEdit, QMenu, QPlainTextEdit,
-                               QPushButton, QVBoxLayout)
+                               QHBoxLayout, QLabel, QLineEdit, QMenu, QPushButton,
+                               QTextEdit, QVBoxLayout)
 
 from . import theme as T
 from .keys import MODIFIER_VKS, from_vk, parse, pretty
@@ -52,13 +52,41 @@ class LineEdit(QLineEdit):
         _arabic_menu(self, self.hasSelectedText(), self.isUndoAvailable()).exec(e.globalPos())
 
 
-class TextEdit(QPlainTextEdit):
+class TextEdit(QTextEdit):
+    """Snippet editor. In rich mode it keeps formatting (also when pasting
+    from Word); in plain mode everything pasted becomes plain text."""
+
     def __init__(self, parent=None):
         super().__init__(parent)
+        self.rich = False
+        self.setAcceptRichText(True)
+        self._rtl_defaults()
+
+    def _rtl_defaults(self):
         opt = self.document().defaultTextOption()
         opt.setTextDirection(Qt.RightToLeft)
         opt.setAlignment(Qt.AlignRight | Qt.AlignAbsolute)
         self.document().setDefaultTextOption(opt)
+
+    def set_content(self, text: str, html: str = "", rich: bool = False):
+        self.rich = rich
+        if rich and html:
+            self.setHtml(html)
+        else:
+            self.setPlainText(text)
+        self._rtl_defaults()
+
+    def set_rich(self, rich: bool):
+        if self.rich and not rich:          # drop all formatting
+            self.setPlainText(self.toPlainText())
+            self._rtl_defaults()
+        self.rich = rich
+
+    def insertFromMimeData(self, source):
+        if self.rich:
+            super().insertFromMimeData(source)
+        else:
+            self.insertPlainText(source.text())
 
     def keyPressEvent(self, e):
         if not _vk_shortcut(self, e):

@@ -21,6 +21,7 @@ for _i in range(10):
     KEY_SCANS[f"f{_i + 1}"] = (59 + _i,)
 KEY_SCANS["f11"] = (87,)
 KEY_SCANS["f12"] = (88,)
+KEY_SCANS["space"] = (57,)
 
 # Windows virtual-key codes for the recorder
 MODIFIER_VKS = {0x10, 0x11, 0x12, 0x5B, 0x5C, 0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5}
@@ -68,6 +69,8 @@ def from_vk(vk: int, ctrl: bool, alt: bool, shift: bool, win: bool) -> str | Non
         key = chr(vk).lower()
     elif 0x70 <= vk <= 0x7B:
         key = f"f{vk - 0x6F}"
+    elif vk == 0x20:
+        key = "space"
     else:
         return None
     mods = [m for m, on in zip(MOD_ORDER, (ctrl, alt, shift, win)) if on]
@@ -82,7 +85,7 @@ def validate(hotkey: str) -> str | None:
     mods, key = p
     if hotkey in RESERVED:
         return "هذا اختصار أساسي بالويندوز، اختار غيره"
-    if not key.startswith("f") or len(key) == 1:
+    if key == "space" or not key.startswith("f") or len(key) == 1:
         if not set(mods) & {"ctrl", "alt", "win"}:
             return "لازم الاختصار يحتوي Ctrl أو Alt (حتى ما يخرب الكتابة العادية)"
     return None
@@ -93,4 +96,5 @@ def pretty(hotkey: str) -> str:
     if not p:
         return ""
     names = {"ctrl": "Ctrl", "alt": "Alt", "shift": "Shift", "win": "Win"}
-    return " + ".join([names[m] for m in p[0]] + [p[1].upper()])
+    key = "Space" if p[1] == "space" else p[1].upper()
+    return " + ".join([names[m] for m in p[0]] + [key])

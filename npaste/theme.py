@@ -42,12 +42,12 @@ def qss() -> str:
     #hint {{ color: {c['MUTED']}; font-size: 12px; }}
     #status {{ color: {c['MUTED']}; font-size: 12px; }}
 
-    QLineEdit, QPlainTextEdit {{
+    QLineEdit, QTextEdit {{
         background: {c['CARD']}; border: 2px solid {c['BORDER']}; border-radius: 12px;
         padding: 8px 12px; font-size: 15px; selection-background-color: {c['ACCENT3']};
         selection-color: white;
     }}
-    QLineEdit:focus, QPlainTextEdit:focus {{ border-color: {c['ACCENT']}; }}
+    QLineEdit:focus, QTextEdit:focus {{ border-color: {c['ACCENT']}; }}
 
     QPushButton {{
         border-radius: 12px; padding: 9px 18px; font-weight: 700; font-size: 14px;
@@ -87,7 +87,31 @@ def qss() -> str:
     QMenu::item:disabled {{ color: {c['MUTED']}; }}
     QMenu::separator {{ height: 1px; background: {c['BORDER']}; margin: 4px 8px; }}
 
-    QMessageBox {{ background: {c['PANEL']}; }}
+    QPushButton#tool {{ border-radius: 8px; padding: 4px 10px; min-width: 18px;
+        border: 1px solid {c['BORDER']}; font-size: 13px; }}
+    QPushButton#tool:checked {{ background: {c['ACCENT3']}; color: white; border-color: {c['ACCENT3']}; }}
+    QPushButton#tool::menu-indicator {{ image: none; width: 0; }}
+
+    QComboBox {{ background: {c['CARD']}; border: 2px solid {c['BORDER']}; border-radius: 10px;
+        padding: 6px 12px; font-size: 13px; }}
+    QComboBox:focus, QComboBox:hover {{ border-color: {c['ACCENT']}; }}
+    QComboBox::drop-down {{ border: none; width: 22px; }}
+    QComboBox QAbstractItemView {{ background: {c['PANEL']}; border: 1px solid {c['BORDER']};
+        selection-background-color: {c['CARD_HOVER']}; selection-color: {c['ACCENT']}; outline: 0; }}
+    QComboBox QLineEdit {{ border: none; padding: 0; background: transparent; }}
+
+    #groupHeader {{ color: {c['ACCENT3']}; font-size: 12px; font-weight: 700; padding: 8px 6px 2px 6px; }}
+    #usage {{ color: {c['MUTED']}; font-size: 12px; }}
+
+    #palette {{ background: {c['PANEL']}; border: 2px solid {c['ACCENT']}; border-radius: 18px; }}
+    #palette QLineEdit {{ font-size: 18px; padding: 10px 14px; }}
+    QListWidget {{ background: transparent; border: none; outline: 0; font-size: 15px; }}
+    QListWidget::item {{ padding: 8px 10px; border-radius: 10px; margin: 1px 0; }}
+    QListWidget::item:selected {{ background: {c['CARD_ACTIVE']}; color: {c['ACCENT']};
+        border: 1px solid {c['ACCENT']}; }}
+    QListWidget::item:hover {{ background: {c['CARD_HOVER']}; }}
+
+    QMessageBox, QInputDialog, QDialog {{ background: {c['PANEL']}; }}
     QMessageBox QPushButton {{ min-width: 80px; }}
     QToolTip {{ background: {c['PANEL']}; color: {c['TEXT']}; border: 1px solid {c['ACCENT']}; }}
     """
