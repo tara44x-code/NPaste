@@ -52,10 +52,13 @@ def normalize(hotkey: str) -> str:
     return "+".join(p[0] + [p[1]]) if p else ""
 
 
-def to_scan_steps(hotkey: str):
-    """Format understood by keyboard.add_hotkey: ((scan codes for each key),)."""
+def to_scan_codes(hotkey: str) -> tuple[int, ...]:
+    """Flat tuple of scan codes, e.g. ctrl+alt+1 -> (29, 56, 2).
+
+    keyboard.add_hotkey reads a flat tuple of 2+ ints as ONE combination
+    (all keys held together). A nested tuple would be read as alternatives."""
     mods, key = parse(hotkey)
-    return (tuple(MOD_SCANS[m] for m in mods) + (KEY_SCANS[key],),)
+    return tuple(MOD_SCANS[m][0] for m in mods) + KEY_SCANS[key]
 
 
 def from_vk(vk: int, ctrl: bool, alt: bool, shift: bool, win: bool) -> str | None:

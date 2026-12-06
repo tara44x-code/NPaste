@@ -1,7 +1,7 @@
 """Global hotkeys (works in any app) using the `keyboard` package."""
 import threading
 
-from .keys import to_scan_steps
+from .keys import to_scan_codes
 
 
 class HotkeyManager:
@@ -23,7 +23,7 @@ class HotkeyManager:
             try:
                 # suppress=True: the focused app never receives the combo itself
                 self._handles.append(keyboard.add_hotkey(
-                    to_scan_steps(s.hotkey), self._fire, args=(s.id,), suppress=True))
+                    to_scan_codes(s.hotkey), self._fire, args=(s.id,), suppress=True))
             except Exception:  # noqa: BLE001
                 failed.append(s)
         return failed

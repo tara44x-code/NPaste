@@ -20,12 +20,18 @@ def _app():
 def selftest(out_path: str) -> int:
     os.environ["APPDATA"] = tempfile.mkdtemp()      # never touch real data
     app = _app()
-    from npaste.keys import normalize, to_scan_steps, validate
+    import keyboard
+    from npaste.keys import normalize, to_scan_codes, validate
     from npaste.storage import Snippet, Store
     from npaste.ui import MainWindow
 
     assert normalize("Alt + CTRL + 1") == "ctrl+alt+1"
-    assert to_scan_steps("ctrl+alt+1") == (((29,), (56,), (2,)),)
+    assert to_scan_codes("ctrl+alt+1") == (29, 56, 2)
+    # keyboard must see ONE combination of three keys held together
+    parsed = keyboard.parse_hotkey_combinations(to_scan_codes("ctrl+alt+1"))
+    print("hotkey parse:", parsed)
+    assert parsed == (((2, 29, 56),),), parsed
+    assert keyboard.parse_hotkey_combinations(to_scan_codes("ctrl+1")) == (((2, 29),),)
     assert validate("shift+a") and validate("ctrl+v") and not validate("ctrl+alt+5")
 
     store = Store()

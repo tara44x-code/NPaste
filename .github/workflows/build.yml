@@ -27,6 +27,10 @@ jobs:
           python main.py --selftest shot.jpg
           python -c "import base64,textwrap;d=base64.b64encode(open('shot.jpg','rb').read()).decode();[print('B64:'+l) for l in textwrap.wrap(d,3000)]"
 
+      - name: End-to-end paste test
+        continue-on-error: true
+        run: python tests/e2e_paste.py
+
       - name: Build exe
         run: >
           python -m PyInstaller --noconfirm --onefile --windowed

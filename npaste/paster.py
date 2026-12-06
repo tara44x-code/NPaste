@@ -20,31 +20,45 @@ if sys.platform == "win32":
     def _down(vk):
         return bool(_user32.GetAsyncKeyState(vk) & 0x8000)
 
-    def _key(vk, up=False):
-        _user32.keybd_event(vk, 0, KEYEVENTF_KEYUP if up else 0, 0)
+    def _key(vk, up=False, scan=0):
+        _user32.keybd_event(vk, scan, KEYEVENTF_KEYUP if up else 0, 0)
 else:  # lets the module import on other systems (tests / CI)
     def _down(vk):
         return False
 
-    def _key(vk, up=False):
+    def _key(vk, up=False, scan=0):
         pass
 
 
-def _wait_modifiers_released(timeout: float = 1.5) -> None:
+_MOD_SCANS = (29, 56, 42, 54, 91, 92)  # ctrl, alt, shifts, wins
+
+
+def _held() -> bool:
+    # keyboard.is_pressed tracks the *physical* keys from its hook, which still
+    # works while the combo is being suppressed (GetAsyncKeyState does not).
+    try:
+        import keyboard
+        if any(keyboard.is_pressed(sc) for sc in _MOD_SCANS):
+            return True
+    except Exception:  # noqa: BLE001
+        pass
+    return any(_down(vk) for vk in (VK_SHIFT, VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN))
+
+
+def _wait_modifiers_released(timeout: float = 5.0) -> None:
     """The user is still holding Ctrl+Alt when the hotkey fires: wait for release,
     otherwise our Ctrl+V would become Ctrl+Alt+V."""
     end = time.time() + timeout
-    while time.time() < end:
-        if not any(_down(vk) for vk in (VK_SHIFT, VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN)):
-            return
+    while time.time() < end and _held():
         time.sleep(0.015)
+    time.sleep(0.03)
 
 
 def send_ctrl_v() -> None:
-    _key(VK_CONTROL)
-    _key(VK_V)
-    _key(VK_V, up=True)
-    _key(VK_CONTROL, up=True)
+    _key(VK_CONTROL, scan=0x1D)
+    _key(VK_V, scan=0x2F)
+    _key(VK_V, up=True, scan=0x2F)
+    _key(VK_CONTROL, up=True, scan=0x1D)
 
 
 def paste_text(text: str) -> None:
