@@ -86,7 +86,8 @@ def selftest(out_dir: str) -> int:
     win._set_rich(True)
     cur = win.text_edit.textCursor()
     cur.setPosition(0)
-    cur.setPosition(6, cur.KeepAnchor)
+    from PySide6.QtGui import QTextCursor
+    cur.setPosition(6, QTextCursor.MoveMode.KeepAnchor)
     win.text_edit.setTextCursor(cur)
     win._fmt_bold()
     for _ in range(20):

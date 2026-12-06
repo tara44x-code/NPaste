@@ -27,6 +27,7 @@ jobs:
           PYTHONIOENCODING: utf-8
         run: |
           python main.py --selftest shots
+          if ($LASTEXITCODE) { exit 1 }
           python -c "import base64,glob,textwrap,os;[print('B64['+os.path.basename(f)+']:'+l) for f in sorted(glob.glob('shots/*.jpg')) for l in textwrap.wrap(base64.b64encode(open(f,'rb').read()).decode(),3000)]"
 
       - name: End-to-end paste test
