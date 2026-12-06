@@ -274,7 +274,9 @@ class SnippetItem(QAbstractButton):
         self.sid = snippet.id
         self.title = snippet.title or "(بدون عنوان)"
         self.preview = " ".join(snippet.text.split())
-        self.hk = "  ·  ".join(x for x in (getattr(snippet, "abbr", ""), pretty(snippet.hotkey)) if x)
+        self.abbr = getattr(snippet, "abbr", "")
+        # LRI…PDI keeps "Ctrl + 1" in Latin order inside the RTL widget
+        self.hk = f"\u2066{pretty(snippet.hotkey)}\u2069" if snippet.hotkey else ""
         self.setCheckable(True)
         self.setCursor(Qt.PointingHandCursor)
         self.setFixedHeight(66)
@@ -306,16 +308,26 @@ class SnippetItem(QAbstractButton):
         start = (Qt.AlignRight if rtl else Qt.AlignLeft) | Qt.AlignAbsolute
         end = (Qt.AlignLeft if rtl else Qt.AlignRight) | Qt.AlignAbsolute
 
-        # hotkey badge on the end side
+        # badges on the end side: free-shortcut word on top, key combo below
         f = QFont(T.FONT)
         f.setPixelSize(13)
         f.setBold(True)
         p.setFont(f)
-        badge = self.hk or "—"
-        bw = p.fontMetrics().horizontalAdvance(badge) + 4
+        fm = p.fontMetrics()
         inner = r.adjusted(14, 0, -14, 0)
-        p.setPen(QColor(c["ACCENT2"] if self.hk else c["MUTED"]))
-        p.drawText(inner, end | Qt.AlignVCenter, badge)
+        lines = [(t, col) for t, col in ((self.abbr, c["ACCENT2"]), (self.hk, c["ACCENT"])) if t]
+        if not lines:
+            lines = [("—", c["MUTED"])]
+        bw = max(fm.horizontalAdvance(t) for t, _ in lines) + 4
+        bw = min(bw, inner.width() * 0.45)
+        badge_x = inner.left() if rtl else inner.right() - bw
+        lh = 20
+        y = r.center().y() - lh * len(lines) / 2
+        for t, col in lines:
+            p.setPen(QColor(col))
+            p.drawText(QRectF(badge_x, y, bw, lh), end | Qt.AlignVCenter,
+                       fm.elidedText(t, Qt.ElideRight, int(bw)))
+            y += lh
 
         text_rect = inner.adjusted(0, 0, -(bw + 12), 0) if not rtl else inner.adjusted(bw + 12, 0, 0, 0)
         tf = QFont(T.FONT)
