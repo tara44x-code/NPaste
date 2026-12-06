@@ -63,6 +63,7 @@ def selftest(out_dir: str) -> int:
     a = Snippet("القسم القانوني", "مديرية امن الافراد / القسم القانوني\nبتاريخ {التاريخ}",
                 "ctrl+1", "شعبة١", group="الكتب الرسمية")
     a.uses = 12
+    a.last_used = 1765000000.0
     store.upsert(a)
     store.upsert(Snippet("ختام", "مع التقدير.", "", "ختام١", group="الكتب الرسمية"))
     store.upsert(Snippet("رقم الهاتف", "0770 000 0000", "ctrl+alt+9", "هاتف١"))
