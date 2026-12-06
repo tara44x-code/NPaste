@@ -274,7 +274,7 @@ class SnippetItem(QAbstractButton):
         self.sid = snippet.id
         self.title = snippet.title or "(بدون عنوان)"
         self.preview = " ".join(snippet.text.split())
-        self.hk = pretty(snippet.hotkey)
+        self.hk = "  ·  ".join(x for x in (getattr(snippet, "abbr", ""), pretty(snippet.hotkey)) if x)
         self.setCheckable(True)
         self.setCursor(Qt.PointingHandCursor)
         self.setFixedHeight(66)
@@ -307,7 +307,7 @@ class SnippetItem(QAbstractButton):
         end = (Qt.AlignLeft if rtl else Qt.AlignRight) | Qt.AlignAbsolute
 
         # hotkey badge on the end side
-        f = QFont(T.FONT_TITLE)
+        f = QFont(T.FONT)
         f.setPixelSize(13)
         f.setBold(True)
         p.setFont(f)

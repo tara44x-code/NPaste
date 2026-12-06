@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QFrame, QHBoxLayout,
 
 from . import APP_NAME, REPO_URL, __version__
 from . import theme as T
+from .expander import Expander, norm
 from .hotkeys import HotkeyManager
 from .keys import pretty, validate
 from .paster import paste_text
@@ -39,6 +40,7 @@ class MainWindow(QWidget):
 
         self.hotkeys = HotkeyManager(self._on_hotkey)
         self.hotkeys.paused = bool(store.settings.get("paused"))
+        self.expander = Expander()
 
         self._build()
         self.apply_theme()
@@ -172,7 +174,13 @@ class MainWindow(QWidget):
         v.addWidget(self.text_edit, 1)
 
         v.addSpacing(4)
-        v.addWidget(label("الاختصار", "label"))
+        v.addWidget(label("الاختصار الحر – تكتب الكلمة بأي برنامج وتضغط مسافة", "label"))
+        self.abbr_edit = LineEdit()
+        self.abbr_edit.setPlaceholderText("مثلاً: شعبة١")
+        v.addWidget(self.abbr_edit)
+
+        v.addSpacing(4)
+        v.addWidget(label("اختصار الكيبورد (اختياري) – مثل Ctrl + 1", "label"))
         hk_row = QHBoxLayout()
         self.hotkey_box = HotkeyBox()
         self.hotkey_box.recording_changed.connect(self._on_recording)
@@ -223,9 +231,9 @@ class MainWindow(QWidget):
         v.addWidget(SettingRow("الإصدار", f"{APP_NAME} {__version__}", label("", "hint")))
         v.addWidget(SettingRow(
             "طريقة الاستخدام",
-            "١- اكتب الموضوع واضغط على مربع الاختصار وسجّل اختصار.\n"
+            "١- اكتب النص، واكتب له كلمة اختصار حر (مثل شعبة١) أو سجّل اختصار كيبورد.\n"
             "٢- اضغط حفظ.\n"
-            "٣- بأي برنامج، حط المؤشر واضغط الاختصار.",
+            "٣- بأي برنامج: اكتب الكلمة واضغط مسافة، أو اضغط اختصار الكيبورد.",
             label("", "hint")))
         v.addWidget(SettingRow("المشروع على GitHub", REPO_URL,
                                button("فتح", "", lambda: QDesktopServices.openUrl(QUrl(REPO_URL)))))
@@ -287,7 +295,8 @@ class MainWindow(QWidget):
         self.current_id = s.id if s else None
         self.title_edit.setText(s.title if s else "")
         self.text_edit.setPlainText(s.text if s else "")
-        self.pending_hotkey = s.hotkey if s else self.store.next_free_hotkey()
+        self.abbr_edit.setText(s.abbr if s else "")
+        self.pending_hotkey = s.hotkey if s else ""
         self.hotkey_box.set_hotkey(self.pending_hotkey)
         self.delete_btn.setEnabled(bool(s))
         self.tab_group.button(0).setChecked(True)
@@ -312,7 +321,16 @@ class MainWindow(QWidget):
             if other:
                 self.flash(f"الاختصار مستخدم بموضوع «{other.title}»", "DANGER")
                 return
-        s = Snippet(title, text, self.pending_hotkey)
+        abbr = self.abbr_edit.text().strip()
+        if abbr:
+            if any(ch.isspace() for ch in abbr):
+                self.flash("الاختصار الحر لازم يكون كلمة وحدة بدون مسافات", "DANGER")
+                return
+            other = self.store.find_by_abbr(abbr, exclude_id=self.current_id)
+            if other:
+                self.flash(f"الكلمة «{abbr}» مستخدمة بموضوع «{other.title}»", "DANGER")
+                return
+        s = Snippet(title, text, self.pending_hotkey, abbr)
         if self.current_id:
             s.id = self.current_id
         self.store.upsert(s)
@@ -320,7 +338,8 @@ class MainWindow(QWidget):
         self.refresh_list()
         self.delete_btn.setEnabled(True)
         self.apply_hotkeys()
-        self.flash(f"✓ تم الحفظ   {pretty(s.hotkey)}", "GOOD")
+        how = "   ".join(x for x in (f"«{abbr}» + مسافة" if abbr else "", pretty(s.hotkey)) if x)
+        self.flash(f"✓ تم الحفظ   {how}", "GOOD")
 
     def delete(self):
         s = self.store.get(self.current_id)
@@ -371,6 +390,11 @@ class MainWindow(QWidget):
     def apply_hotkeys(self):
         if not self.live:
             return
+        self.expander.set_words(self.store.snippets)
+        if self.hotkeys.paused:
+            self.expander.stop()
+        else:
+            self.expander.start()
         failed = self.hotkeys.register_all(self.store.snippets)
         if failed:
             self.flash("ما كدرت أسجل: " + "، ".join(s.title for s in failed), "DANGER")
@@ -446,6 +470,7 @@ class MainWindow(QWidget):
 
     def quit_app(self):
         self.hotkeys.clear()
+        self.expander.stop()
         if self.tray:
             self.tray.hide()
         QApplication.instance().quit()

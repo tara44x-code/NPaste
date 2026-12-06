@@ -23,6 +23,7 @@ class Snippet:
     title: str
     text: str
     hotkey: str = ""
+    abbr: str = ""          # free shortcut word, e.g. «شعبة١» + Space
     id: str = field(default_factory=lambda: uuid.uuid4().hex)
 
     @classmethod
@@ -33,10 +34,11 @@ class Snippet:
         return s
 
 
-DEFAULTS = [
-    ("ترحيب", "السلام عليكم ورحمة الله وبركاته،\nتحية طيبة وبعد...", "ctrl+alt+1"),
-    ("ختام رسمي", "مع فائق الشكر والتقدير.", "ctrl+alt+2"),
-]
+# examples shipped by older versions – removed automatically (the app starts empty)
+OLD_EXAMPLES = {
+    ("ترحيب", "السلام عليكم ورحمة الله وبركاته،\nتحية طيبة وبعد..."),
+    ("ختام رسمي", "مع فائق الشكر والتقدير."),
+}
 
 
 class Store:
@@ -59,7 +61,8 @@ class Store:
 
     def load(self) -> None:
         if not os.path.exists(self.path):
-            self.snippets = [Snippet(t, x, h) for t, x, h in DEFAULTS]
+            self.snippets = []
+            self.settings["examples_removed"] = True
             self.save()
             return
         try:
@@ -67,6 +70,11 @@ class Store:
                 data = json.load(f)
             self.snippets = [Snippet.from_dict(s) for s in data.get("snippets", [])]
             self.settings.update(data.get("settings", {}))
+            if not self.settings.get("examples_removed"):
+                self.snippets = [x for x in self.snippets
+                                 if (x.title, x.text) not in OLD_EXAMPLES]
+                self.settings["examples_removed"] = True
+                self.save()
         except (OSError, ValueError, TypeError):
             shutil.copy(self.path, self.path + f".broken-{int(time.time())}")
             self.snippets = []
@@ -86,11 +94,11 @@ class Store:
         return next((s for s in self.snippets
                      if s.hotkey and s.hotkey == hotkey and s.id != exclude_id), None)
 
-    def next_free_hotkey(self) -> str:
-        for n in "1234567890":
-            if not self.find_by_hotkey(f"ctrl+alt+{n}"):
-                return f"ctrl+alt+{n}"
-        return ""
+    def find_by_abbr(self, word: str, exclude_id: str | None = None) -> Snippet | None:
+        from .expander import norm
+        w = norm(word)
+        return next((s for s in self.snippets
+                     if s.abbr and norm(s.abbr) == w and s.id != exclude_id), None)
 
     def upsert(self, snippet: Snippet) -> None:
         for i, s in enumerate(self.snippets):

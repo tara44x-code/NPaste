@@ -35,7 +35,10 @@ def selftest(out_path: str) -> int:
     assert validate("shift+a") and validate("ctrl+v") and not validate("ctrl+alt+5")
 
     store = Store()
-    store.upsert(Snippet("القسم القانوني", "مديرية امن الافراد / القسم القانوني", "ctrl+alt+3"))
+    from npaste.expander import norm
+    assert norm("شعبة١") == norm("شعبة1") == "شعبة1"
+    assert store.snippets == []                      # starts empty
+    store.upsert(Snippet("القسم القانوني", "مديرية امن الافراد / القسم القانوني", "ctrl+1", "شعبة١"))
     win = MainWindow(store, live=False)
     win.show()
     win.select(store.snippets[-1].id)
