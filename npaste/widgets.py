@@ -53,6 +53,13 @@ class LineEdit(QLineEdit):
 
 
 class TextEdit(QPlainTextEdit):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        opt = self.document().defaultTextOption()
+        opt.setTextDirection(Qt.RightToLeft)
+        opt.setAlignment(Qt.AlignRight | Qt.AlignAbsolute)
+        self.document().setDefaultTextOption(opt)
+
     def keyPressEvent(self, e):
         if not _vk_shortcut(self, e):
             super().keyPressEvent(e)
@@ -295,8 +302,9 @@ class SnippetItem(QAbstractButton):
         p.drawRoundedRect(r, 12, 12)
 
         rtl = self.layoutDirection() == Qt.RightToLeft
-        start = Qt.AlignRight if rtl else Qt.AlignLeft
-        end = Qt.AlignLeft if rtl else Qt.AlignRight
+        # AlignAbsolute: QPainter would otherwise mirror Left/Right in RTL
+        start = (Qt.AlignRight if rtl else Qt.AlignLeft) | Qt.AlignAbsolute
+        end = (Qt.AlignLeft if rtl else Qt.AlignRight) | Qt.AlignAbsolute
 
         # hotkey badge on the end side
         f = QFont(T.FONT_TITLE)
