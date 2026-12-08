@@ -190,7 +190,7 @@ class MainWindow(QWidget):
         self.stack = QStackedWidget()
         self.stack.addWidget(self._editor_page())
         self.stack.addWidget(self._scroll(self._settings_page()))
-        self.stack.addWidget(self._about_page())
+        self.stack.addWidget(self._scroll(self._about_page()))
         self.tab_group.idClicked.connect(self.stack.setCurrentIndex)
         self.tab_group.button(0).setChecked(True)
         v.addWidget(self.stack, 1)
@@ -366,7 +366,7 @@ class MainWindow(QWidget):
     def _about_page(self):
         page = QWidget()
         v = QVBoxLayout(page)
-        v.setContentsMargins(0, 8, 0, 0)
+        v.setContentsMargins(0, 8, 8, 0)
         v.setSpacing(0)
         dev = QFrame()
         dev.setObjectName("devCard")

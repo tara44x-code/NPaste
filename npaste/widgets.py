@@ -391,7 +391,7 @@ class DeveloperLogo(QFrame):
         self.frames = [f for f in self.frames if not f.isNull()]
         self.index = 0
         self._cache: dict = {}
-        self.setMinimumHeight(190)
+        self.setFixedHeight(180)
         self.timer = QTimer(self, interval=interval_ms, timeout=self._tick)
 
     def showEvent(self, e):
@@ -412,12 +412,14 @@ class DeveloperLogo(QFrame):
         self.update()
 
     def _scaled(self, i):
-        if i not in self._cache:
-            self._cache[i] = self.frames[i].scaled(
-                self.size() * self.devicePixelRatioF(), Qt.KeepAspectRatio,
-                Qt.SmoothTransformation)
-            self._cache[i].setDevicePixelRatio(self.devicePixelRatioF())
-        return self._cache[i]
+        key = (i, self.width(), self.height())
+        if key not in self._cache:
+            dpr = self.devicePixelRatioF()
+            pm = self.frames[i].scaled(self.size() * dpr, Qt.KeepAspectRatio,
+                                       Qt.SmoothTransformation)
+            pm.setDevicePixelRatio(dpr)
+            self._cache[key] = pm
+        return self._cache[key]
 
     def paintEvent(self, e):
         if not self.frames:
