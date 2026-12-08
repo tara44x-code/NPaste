@@ -373,3 +373,68 @@ class SnippetItem(QAbstractButton):
         bottom = QRectF(text_rect.left(), r.top() + 33, text_rect.width(), 20)
         p.drawText(bottom, start | Qt.AlignVCenter,
                    p.fontMetrics().elidedText(self.preview, Qt.ElideRight, int(bottom.width())))
+
+
+# ---------------------------------------------------------------- developer badge
+class DeveloperName(QFrame):
+    """The developer's name in a calligraphy font, with a neon gradient that
+    sweeps across it and a softly pulsing glow."""
+
+    FONTS = ("Aref Ruqaa", "Aldhabi", "Sakkal Majalla", "Arabic Typesetting", "Segoe UI")
+
+    def __init__(self, name: str, parent=None):
+        from PySide6.QtCore import QTimer
+        from PySide6.QtGui import QFontDatabase
+        from PySide6.QtWidgets import QGraphicsDropShadowEffect
+        super().__init__(parent)
+        self.name = name
+        self.phase = 0.0
+        families = set(QFontDatabase.families())
+        self.family = next((f for f in self.FONTS if f in families), T.FONT)
+        self.setMinimumHeight(110)
+        self.glow = QGraphicsDropShadowEffect(self)
+        self.glow.setOffset(0, 0)
+        self.glow.setBlurRadius(30)
+        self.setGraphicsEffect(self.glow)
+        self.timer = QTimer(self, interval=33, timeout=self._tick)
+
+    def showEvent(self, e):
+        self.timer.start()          # animate only while visible
+        super().showEvent(e)
+
+    def hideEvent(self, e):
+        self.timer.stop()
+        super().hideEvent(e)
+
+    def _tick(self):
+        import math
+        self.phase = (self.phase + 0.012) % 1.0
+        pulse = (math.sin(self.phase * 2 * math.pi * 2) + 1) / 2      # 0..1, twice per sweep
+        self.glow.setBlurRadius(22 + 26 * pulse)
+        a, b = QColor(T.C["ACCENT"]), QColor(T.C["ACCENT2"])
+        mix = QColor.fromRgbF(a.redF() + (b.redF() - a.redF()) * pulse,
+                              a.greenF() + (b.greenF() - a.greenF()) * pulse,
+                              a.blueF() + (b.blueF() - a.blueF()) * pulse, 0.9)
+        self.glow.setColor(mix)
+        self.update()
+
+    def paintEvent(self, e):
+        from PySide6.QtGui import QBrush, QLinearGradient
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setRenderHint(QPainter.TextAntialiasing)
+        f = QFont(self.family)
+        f.setPixelSize(64 if self.family != T.FONT else 44)
+        f.setBold(True)
+        p.setFont(f)
+        w = self.width()
+        # a wide gradient band that slides from one side to the other, looping
+        x = -w + 2 * w * self.phase
+        g = QLinearGradient(x, 0, x + 2 * w, 0)
+        g.setSpread(QLinearGradient.RepeatSpread)
+        c = T.C
+        for pos, col in ((0.0, c["ACCENT"]), (0.25, c["ACCENT3"]), (0.45, "#ffffff"),
+                         (0.5, c["ACCENT2"]), (0.75, c["ACCENT3"]), (1.0, c["ACCENT"])):
+            g.setColorAt(pos, QColor(col))
+        p.setPen(QPen(QBrush(g), 1))
+        p.drawText(self.rect(), Qt.AlignCenter, self.name)

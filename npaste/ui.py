@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QColorDialog, QComboB
                                QMenu, QMessageBox, QScrollArea, QStackedWidget,
                                QSystemTrayIcon, QVBoxLayout, QWidget)
 
-from . import APP_NAME, REPO_URL, __version__
+from . import APP_NAME, DEVELOPER, REPO_URL, __version__
 from . import theme as T
 from .clipboard import qt_html_to_fragment, set_clipboard
 from .expander import Expander
@@ -23,7 +23,7 @@ from .storage import Snippet, Store, data_dir
 from .system import (force_foreground, get_foreground, is_autostart_enabled, resource_path,
                      set_autostart)
 from .textvars import MENU as VAR_MENU
-from .widgets import (HotkeyBox, LineEdit, Segmented, SettingRow, SnippetItem, TextEdit,
+from .widgets import (DeveloperName, HotkeyBox, LineEdit, Segmented, SettingRow, SnippetItem, TextEdit,
                       button, label)
 
 SORTS = [("usage", "الأكثر استخدام"), ("title", "الأبجدي"), ("new", "الأحدث")]
@@ -368,6 +368,18 @@ class MainWindow(QWidget):
         v = QVBoxLayout(page)
         v.setContentsMargins(0, 8, 0, 0)
         v.setSpacing(0)
+        dev = QFrame()
+        dev.setObjectName("devCard")
+        dv = QVBoxLayout(dev)
+        dv.setContentsMargins(10, 12, 10, 8)
+        dv.setSpacing(0)
+        cap = label("تصميم وتطوير", "devCaption")
+        cap.setAlignment(Qt.AlignCenter)
+        dv.addWidget(cap)
+        self.dev_name = DeveloperName(DEVELOPER)
+        dv.addWidget(self.dev_name)
+        v.addWidget(dev)
+        v.addSpacing(8)
         v.addWidget(SettingRow("الإصدار", f"{APP_NAME} {__version__}", label("", "hint")))
         v.addWidget(SettingRow(
             "طريقة الاستخدام",

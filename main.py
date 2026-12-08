@@ -10,11 +10,18 @@ import tempfile
 
 
 def _app():
+    import glob
+
     from PySide6.QtCore import Qt
+    from PySide6.QtGui import QFontDatabase
     from PySide6.QtWidgets import QApplication
+
+    from npaste.system import resource_path
     app = QApplication(sys.argv)
     app.setApplicationName("NPASTE")
     app.setLayoutDirection(Qt.RightToLeft)   # Arabic UI
+    for f in glob.glob(resource_path("assets", "fonts", "*.ttf")):
+        QFontDatabase.addApplicationFont(f)  # bundled fonts (e.g. Aref Ruqaa)
     return app
 
 
@@ -103,6 +110,12 @@ def selftest(out_dir: str) -> int:
     for _ in range(10):
         app.processEvents()
     ok &= win.grab().save(os.path.join(out_dir, "2-settings.jpg"), quality=85)
+
+    win.tab_group.button(2).click()
+    for _ in range(30):
+        app.processEvents()
+    print("developer font:", win.dev_name.family)
+    ok &= win.grab().save(os.path.join(out_dir, "4-about.jpg"), quality=85)
 
     win.palette.open_for(0)
     win.palette.search.setText("شعبة")
