@@ -14,10 +14,11 @@ def resource_path(*parts: str) -> str:
 
 
 def _launch_command() -> str:
+    """--tray: start hidden next to the clock (no window)."""
     if getattr(sys, "frozen", False):
-        return f'"{sys.executable}"'
+        return f'"{sys.executable}" --tray'
     pyw = sys.executable.replace("python.exe", "pythonw.exe")
-    return f'"{pyw}" "{os.path.join(_ROOT, "main.py")}"'
+    return f'"{pyw}" "{os.path.join(_ROOT, "main.py")}" --tray'
 
 
 def is_autostart_enabled() -> bool:
@@ -44,6 +45,16 @@ def set_autostart(enabled: bool) -> None:
                 winreg.DeleteValue(k, APP_NAME)
             except OSError:
                 pass
+
+
+def refresh_autostart() -> None:
+    """Keeps the start-with-Windows entry pointing at this exe with --tray
+    (older versions registered it without the flag, or from another folder)."""
+    try:
+        if is_autostart_enabled():
+            set_autostart(True)
+    except OSError:
+        pass
 
 
 _mutex = None

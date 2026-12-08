@@ -1,6 +1,7 @@
 """NPASTE – entry point.
 
     python main.py                    normal run
+    python main.py --tray             start hidden next to the clock (used at Windows startup)
     python main.py --selftest DIR     builds the UI, checks the logic, saves screenshots
 """
 import os
@@ -46,6 +47,8 @@ def _logic_checks():
     sf = int(head.split("StartFragment:")[1][:10])
     ef = int(head.split("EndFragment:")[1][:10])
     assert raw[sf:ef].decode("utf-8") == frag
+    from npaste.system import _launch_command
+    assert _launch_command().endswith("--tray"), _launch_command()
     print("logic checks: OK")
 
 
@@ -60,6 +63,7 @@ def selftest(out_dir: str) -> int:
 
     store = Store()
     assert store.snippets == []                      # starts empty
+    assert store.settings["cursor_keys"] == "right"
     a = Snippet("القسم القانوني", "مديرية امن الافراد / القسم القانوني\nبتاريخ {التاريخ}",
                 "ctrl+1", "شعبة١", group="الكتب الرسمية")
     a.uses = 12
@@ -123,10 +127,13 @@ def main() -> int:
         return 0
 
     from npaste.storage import Store
+    from npaste.system import refresh_autostart
     from npaste.ui import MainWindow
     app.setQuitOnLastWindowClosed(False)    # keep running in the tray
+    refresh_autostart()
     win = MainWindow(Store())
-    win.show()
+    if "--tray" not in sys.argv:            # started by Windows: stay hidden in the tray
+        win.show()
     return app.exec()
 
 

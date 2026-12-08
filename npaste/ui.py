@@ -331,7 +331,7 @@ class MainWindow(QWidget):
 
         self.cursor_seg = Segmented(["تلقائي", "يمين", "يسار"])
         self.cursor_seg.set_index({"auto": 0, "right": 1, "left": 2}[
-            self.store.settings.get("cursor_keys", "auto")])
+            self.store.settings.get("cursor_keys", "right")])
         self.cursor_seg.changed.connect(self._set_cursor_keys)
         v.addWidget(SettingRow("رجوع المؤشر إلى {هنا}",
                                "إذا المؤشر يروح للمكان الغلط بعد اللصق، جرّب يمين أو يسار",
@@ -704,7 +704,7 @@ class MainWindow(QWidget):
         if not s:
             return
         paste(s.text, s.html if s.rich and s.html else None,
-              self.store.settings.get("cursor_keys", "auto"))
+              self.store.settings.get("cursor_keys", "right"))
         self.bridge.used.emit(sid)
 
     def _on_used(self, sid: str):

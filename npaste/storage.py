@@ -52,7 +52,7 @@ class Store:
         self.path = path or os.path.join(data_dir(), "snippets.json")
         self.snippets: list[Snippet] = []
         self.settings: dict = {"paused": False, "theme": "neon", "tray_hint_shown": False,
-                               "palette_hotkey": "ctrl+alt+space", "cursor_keys": "auto",
+                               "palette_hotkey": "ctrl+alt+space", "cursor_keys": "right",
                                "sort": "usage"}
         self._lock = threading.Lock()
         self._migrate_from_v1()
@@ -82,6 +82,11 @@ class Store:
                 data = json.load(f)
             self.snippets = [Snippet.from_dict(s) for s in data.get("snippets", [])]
             self.settings.update(data.get("settings", {}))
+            if not self.settings.get("cursor_right_default"):
+                # v3.1: «يمين» works best with Word, make it the default
+                self.settings["cursor_keys"] = "right"
+                self.settings["cursor_right_default"] = True
+                self.save()
             if not self.settings.get("examples_removed"):
                 self.snippets = [x for x in self.snippets
                                  if (x.title, x.text) not in OLD_EXAMPLES]
