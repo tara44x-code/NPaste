@@ -22,14 +22,6 @@ jobs:
       - name: Install dependencies
         run: python -m pip install -r requirements.txt pyinstaller
 
-      - name: Download fonts (Aref Ruqaa, SIL Open Font License)
-        shell: bash
-        run: |
-          mkdir -p assets/fonts
-          base=https://raw.githubusercontent.com/google/fonts/main/ofl/arefruqaa
-          curl -fsSL -o assets/fonts/ArefRuqaa-Bold.ttf $base/ArefRuqaa-Bold.ttf
-          curl -fsSL -o assets/fonts/OFL-ArefRuqaa.txt $base/OFL.txt
-
       - name: Self-test (logic checks + screenshots)
         env:
           PYTHONIOENCODING: utf-8

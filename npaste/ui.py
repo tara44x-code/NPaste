@@ -23,7 +23,7 @@ from .storage import Snippet, Store, data_dir
 from .system import (force_foreground, get_foreground, is_autostart_enabled, resource_path,
                      set_autostart)
 from .textvars import MENU as VAR_MENU
-from .widgets import (DeveloperName, HotkeyBox, LineEdit, Segmented, SettingRow, SnippetItem, TextEdit,
+from .widgets import (DeveloperLogo, HotkeyBox, LineEdit, Segmented, SettingRow, SnippetItem, TextEdit,
                       button, label)
 
 SORTS = [("usage", "الأكثر استخدام"), ("title", "الأبجدي"), ("new", "الأحدث")]
@@ -371,13 +371,14 @@ class MainWindow(QWidget):
         dev = QFrame()
         dev.setObjectName("devCard")
         dv = QVBoxLayout(dev)
-        dv.setContentsMargins(10, 12, 10, 8)
+        dv.setContentsMargins(10, 12, 10, 12)
         dv.setSpacing(0)
         cap = label("تصميم وتطوير", "devCaption")
         cap.setAlignment(Qt.AlignCenter)
         dv.addWidget(cap)
-        self.dev_name = DeveloperName(DEVELOPER)
-        dv.addWidget(self.dev_name)
+        self.dev_logo = DeveloperLogo(resource_path("assets", "logo"))
+        self.dev_logo.setToolTip(DEVELOPER)
+        dv.addWidget(self.dev_logo)
         v.addWidget(dev)
         v.addSpacing(8)
         v.addWidget(SettingRow("الإصدار", f"{APP_NAME} {__version__}", label("", "hint")))

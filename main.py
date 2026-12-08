@@ -114,7 +114,8 @@ def selftest(out_dir: str) -> int:
     win.tab_group.button(2).click()
     for _ in range(30):
         app.processEvents()
-    print("developer font:", win.dev_name.family)
+    print("developer logo frames:", len(win.dev_logo.frames))
+    assert len(win.dev_logo.frames) == 30
     ok &= win.grab().save(os.path.join(out_dir, "4-about.jpg"), quality=85)
 
     win.palette.open_for(0)
