@@ -16,6 +16,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+import npaste.qt  # noqa: E402,F401
 import keyboard  # noqa: E402
 from PySide6.QtCore import Qt, QTimer  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLineEdit, QTextEdit  # noqa: E402
@@ -90,7 +91,7 @@ def main():
     ]
     for ms, fn in steps:
         QTimer.singleShot(ms, fn)
-    app.exec()
+    npaste.qt.qexec(app)
 
     checks = {
         "hotkey Ctrl+1": r.get("hotkey") == TEXT,

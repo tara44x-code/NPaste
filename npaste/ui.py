@@ -3,6 +3,8 @@ import os
 import threading
 import time
 
+from .qt import WEIGHT_BOLD, WEIGHT_NORMAL, qexec  # noqa: I001 - before PySide6
+
 from PySide6.QtCore import QObject, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import (QAction, QColor, QDesktopServices, QIcon, QKeySequence,
                            QShortcut, QTextCharFormat)
@@ -599,7 +601,7 @@ class MainWindow(QWidget):
         box.setText(text)
         yes = box.addButton(yes_text, QMessageBox.DestructiveRole)
         box.addButton("إلغاء", QMessageBox.RejectRole)
-        box.exec()
+        qexec(box)
         return box.clickedButton() is yes
 
     def _copy_current(self):
@@ -634,8 +636,8 @@ class MainWindow(QWidget):
 
     def _fmt_bold(self):
         f = QTextCharFormat()
-        bold = int(self.text_edit.fontWeight()) >= 600
-        f.setFontWeight(400 if bold else 700)
+        bold = int(self.text_edit.fontWeight()) >= (WEIGHT_NORMAL + WEIGHT_BOLD) // 2
+        f.setFontWeight(WEIGHT_NORMAL if bold else WEIGHT_BOLD)
         self._merge(f)
 
     def _fmt_italic(self):
@@ -810,7 +812,7 @@ class MainWindow(QWidget):
         dlg.setComboBoxItems([b[1] for b in backups])
         dlg.setOkButtonText("استرجاع")
         dlg.setCancelButtonText("إلغاء")
-        if not dlg.exec():
+        if not qexec(dlg):
             return
         path = backups[[b[1] for b in backups].index(dlg.textValue())][0]
         n = self.store.restore(path)

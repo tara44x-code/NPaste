@@ -9,6 +9,9 @@ import sys
 import tempfile
 
 
+import npaste.qt  # noqa: E402,F401  - picks PySide6 (64-bit) or PySide2 (32-bit)
+
+
 def _app():
     import glob
 
@@ -56,6 +59,8 @@ def _logic_checks():
     assert raw[sf:ef].decode("utf-8") == frag
     from npaste.system import _launch_command
     assert _launch_command().endswith("--tray"), _launch_command()
+    from npaste.qt import QT6
+    print("Qt binding:", "PySide6 / Qt 6" if QT6 else "PySide2 / Qt 5", "| 64-bit" if sys.maxsize > 2**32 else "| 32-bit")
     print("logic checks: OK")
 
 
@@ -99,7 +104,7 @@ def selftest(out_dir: str) -> int:
     cur = win.text_edit.textCursor()
     cur.setPosition(0)
     from PySide6.QtGui import QTextCursor
-    cur.setPosition(6, QTextCursor.MoveMode.KeepAnchor)
+    cur.setPosition(6, QTextCursor.KeepAnchor)
     win.text_edit.setTextCursor(cur)
     win._fmt_bold()
     for _ in range(20):
@@ -148,7 +153,8 @@ def main() -> int:
     win = MainWindow(Store())
     if "--tray" not in sys.argv:            # started by Windows: stay hidden in the tray
         win.show()
-    return app.exec()
+    from npaste.qt import qexec
+    return qexec(app)
 
 
 if __name__ == "__main__":

@@ -1,4 +1,5 @@
 """Custom widgets: Arabic-friendly text inputs, hotkey recorder, list items."""
+from .qt import qexec  # noqa: I001 - must come before PySide6
 from PySide6.QtCore import QEvent, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (QAbstractButton, QApplication, QButtonGroup, QFrame,
@@ -49,7 +50,7 @@ class LineEdit(QLineEdit):
             super().keyPressEvent(e)
 
     def contextMenuEvent(self, e):
-        _arabic_menu(self, self.hasSelectedText(), self.isUndoAvailable()).exec(e.globalPos())
+        qexec(_arabic_menu(self, self.hasSelectedText(), self.isUndoAvailable()), e.globalPos())
 
 
 class TextEdit(QTextEdit):
@@ -93,8 +94,8 @@ class TextEdit(QTextEdit):
             super().keyPressEvent(e)
 
     def contextMenuEvent(self, e):
-        _arabic_menu(self, self.textCursor().hasSelection(),
-                     self.document().isUndoAvailable()).exec(e.globalPos())
+        qexec(_arabic_menu(self, self.textCursor().hasSelection(),
+                           self.document().isUndoAvailable()), e.globalPos())
 
 
 # ---------------------------------------------------------------- small parts
