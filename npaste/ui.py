@@ -262,6 +262,7 @@ class MainWindow(QWidget):
             a = var_menu.addAction(f"{name}    {token}")
             a.triggered.connect(lambda _=False, t=token: self.text_edit.insertPlainText(t))
         var_btn.setMenu(var_menu)
+        var_btn.setMinimumWidth(var_btn.sizeHint().width() + 18)  # Qt 5 reserves room for the arrow
         bar.addStretch(1)
         bar.addWidget(var_btn)
         v.addLayout(bar)
