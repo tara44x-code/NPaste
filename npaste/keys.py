@@ -1,6 +1,6 @@
-"""Hotkey names <-> physical scan codes.
+"""Hotkey names ("ctrl+alt+1") <-> Windows key codes.
 
-Hotkeys are stored as English names ("ctrl+alt+1") and registered by *scan code*,
+Hotkeys are stored as English names and registered by virtual-key code,
 so they work the same whether the keyboard layout is Arabic or English.
 """
 
@@ -53,13 +53,24 @@ def normalize(hotkey: str) -> str:
     return "+".join(p[0] + [p[1]]) if p else ""
 
 
-def to_scan_codes(hotkey: str) -> tuple[int, ...]:
-    """Flat tuple of scan codes, e.g. ctrl+alt+1 -> (29, 56, 2).
+MOD_FLAGS = {"alt": 0x1, "ctrl": 0x2, "shift": 0x4, "win": 0x8}   # RegisterHotKey
 
-    keyboard.add_hotkey reads a flat tuple of 2+ ints as ONE combination
-    (all keys held together). A nested tuple would be read as alternatives."""
+
+def to_vk_mods(hotkey: str) -> tuple[int, int]:
+    """'ctrl+alt+1' -> (MOD_CONTROL | MOD_ALT, VK '1') for RegisterHotKey.
+    Virtual-key codes for digits, Latin letters and F-keys are the same in the
+    Arabic and English layouts, so hotkeys work with either."""
     mods, key = parse(hotkey)
-    return tuple(MOD_SCANS[m][0] for m in mods) + KEY_SCANS[key]
+    flags = 0
+    for m in mods:
+        flags |= MOD_FLAGS[m]
+    if key == "space":
+        vk = 0x20
+    elif len(key) == 1:
+        vk = ord(key.upper())
+    else:
+        vk = 0x6F + int(key[1:])          # f1 -> 0x70
+    return flags, vk
 
 
 def from_vk(vk: int, ctrl: bool, alt: bool, shift: bool, win: bool) -> str | None:

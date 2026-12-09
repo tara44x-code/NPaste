@@ -74,6 +74,12 @@ class MainWindow(QWidget):
         self.apply_hotkeys()
 
         self.tray = self._make_tray() if live else None
+        if live:
+            # Windows silently drops a keyboard hook that was ever too slow;
+            # re-installing it now and then keeps free shortcuts reliable.
+            self._hook_refresh = QTimer(self, interval=10 * 60 * 1000,
+                                        timeout=self._refresh_hook)
+            self._hook_refresh.start()
         for keys, slot in (("Ctrl+S", self.save), ("Ctrl+N", self.new)):
             QShortcut(QKeySequence(keys), self).activated.connect(slot)
 
@@ -874,8 +880,14 @@ class MainWindow(QWidget):
             self.store.settings["tray_hint_shown"] = True
             self.store.save()
 
+    def _refresh_hook(self):
+        if self.expander.running:
+            self.expander.stop()
+            self.expander.start()
+
     def quit_app(self):
         self.hotkeys.clear()
+        self.hotkeys.stop()
         self.expander.stop()
         if self.tray:
             self.tray.hide()

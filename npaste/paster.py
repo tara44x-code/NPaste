@@ -35,18 +35,7 @@ else:  # lets the module import on other systems (tests / CI)
         pass
 
 
-_MOD_SCANS = (29, 56, 42, 54, 91, 92)  # ctrl, alt, shifts, wins
-
-
 def _held() -> bool:
-    # keyboard.is_pressed tracks the *physical* keys from its hook, which still
-    # works while the combo is being suppressed (GetAsyncKeyState does not).
-    try:
-        import keyboard
-        if any(keyboard.is_pressed(sc) for sc in _MOD_SCANS):
-            return True
-    except Exception:  # noqa: BLE001
-        pass
     return any(_down(vk) for vk in (VK_SHIFT, VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN))
 
 

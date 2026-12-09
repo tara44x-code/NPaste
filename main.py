@@ -31,15 +31,16 @@ def _app():
 def _logic_checks():
     from datetime import datetime
 
-    import keyboard
     from npaste.clipboard import cf_html, qt_html_to_fragment
     from npaste.expander import norm
-    from npaste.keys import normalize, to_scan_codes, validate
+    from npaste.keys import normalize, to_vk_mods, validate
     from npaste.textvars import render
 
     assert normalize("Alt + CTRL + 1") == "ctrl+alt+1"
-    assert keyboard.parse_hotkey_combinations(to_scan_codes("ctrl+alt+1")) == (((2, 29, 56),),)
-    assert keyboard.parse_hotkey_combinations(to_scan_codes("ctrl+alt+space")) == (((29, 56, 57),),)
+    assert to_vk_mods("ctrl+alt+1") == (0x3, 0x31)
+    assert to_vk_mods("ctrl+alt+space") == (0x3, 0x20)
+    assert to_vk_mods("ctrl+shift+f5") == (0x6, 0x74)
+    assert to_vk_mods("ctrl+a") == (0x2, 0x41)
     assert validate("shift+a") and validate("ctrl+v") and not validate("ctrl+alt+5")
     assert norm("شعبة١") == norm("شعبة1") == "شعبة1"
 

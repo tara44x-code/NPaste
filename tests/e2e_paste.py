@@ -5,6 +5,7 @@
 3. {cursor} marker                   -> caret ends up at the marker
 4. formatted paste                   -> bold survives into a rich editor
 5. focus switching (quick palette)   -> another window can be brought to front
+6. keyboard health                   -> 300 fast keys arrive unchanged, no key stuck
 
     python tests/e2e_paste.py
 """
@@ -17,12 +18,11 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import npaste.qt  # noqa: E402,F401
-import keyboard  # noqa: E402
 from PySide6.QtCore import Qt, QTimer  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLineEdit, QTextEdit  # noqa: E402
 
 from npaste.expander import Expander  # noqa: E402
-from npaste.keys import to_scan_codes  # noqa: E402
+from npaste.hotkeys import HotkeyManager  # noqa: E402
 from npaste.paster import paste  # noqa: E402
 from npaste.storage import Snippet  # noqa: E402
 from npaste.system import force_foreground, get_foreground  # noqa: E402
@@ -65,10 +65,21 @@ def main():
         w.setFocus()
 
     snip = Snippet("t", TEXT, "ctrl+1", "sh1")
-    keyboard.add_hotkey(to_scan_codes("ctrl+1"), lambda: bg(paste, TEXT), suppress=True)
-    exp = Expander(lambda sid: paste(TEXT), ignore_own_window=False)
+    hk = HotkeyManager(lambda sid: paste(TEXT))
+    failed = hk.register_all([snip])
+    print("hotkey registration failed for:", failed)
+    exp = Expander(lambda sid: paste(TEXT), ignore_own_window=False, accept_injected=True)
     exp.set_words([snip])
     exp.start()
+
+    letters = "abcdefghijklmnopqrstuvwxyz" * 12   # 312 keys, typed fast
+    def type_fast():
+        for ch in letters[:300]:
+            vk = ord(ch.upper())
+            sc = user32.MapVirtualKeyW(vk, 0)
+            user32.keybd_event(vk, sc, 0, 0)
+            user32.keybd_event(vk, sc, 2, 0)
+            time.sleep(0.002)
 
     r = {}
     steps = [
@@ -86,7 +97,13 @@ def main():
         (16200, lambda: focus(box)),
         (16800, lambda: (r.__setitem__("fg_before", get_foreground() == int(box.winId())),
                          force_foreground(int(rich.winId())))),
-        (17400, lambda: (r.__setitem__("fg_after", get_foreground() == int(rich.winId())),
+        (17400, lambda: r.__setitem__("fg_after", get_foreground() == int(rich.winId()))),
+        (17600, lambda: (focus(box), box.clear())),
+        (18200, lambda: bg(type_fast)),
+        (23000, lambda: (r.__setitem__("typed", box.text()),
+                         r.__setitem__("stuck", [n for n, vk in (("Ctrl", 0x11), ("Alt", 0x12),
+                                                ("Shift", 0x10), ("Win", 0x5B))
+                                                 if user32.GetAsyncKeyState(vk) & 0x8000]),
                          app.quit())),
     ]
     for ms, fn in steps:
@@ -99,8 +116,10 @@ def main():
         "cursor marker": r.get("cursor") == ("abcd", 2),
         "formatted paste": "BOLD" in r.get("rich", "") and "font-weight:" in r.get("rich", ""),
         "focus switch": bool(r.get("fg_after")),
+        "300 fast keys unchanged": r.get("typed") == letters[:300],
+        "no stuck keys": r.get("stuck") == [],
     }
-    print("results:", {k: (v if k != "rich" else v[-300:]) for k, v in r.items()})
+    print("results:", {k: (v if k not in ("rich", "typed") else v[-120:]) for k, v in r.items()})
     for name, ok in checks.items():
         print(f"E2E {name}:", "PASS" if ok else "FAIL")
     return 0 if all(checks.values()) else 1

@@ -45,7 +45,6 @@ jobs:
           python -c "import base64,glob,textwrap,os;[print('B64[${{ matrix.arch }}-'+os.path.basename(f)+']:'+l) for f in sorted(glob.glob('shots/*.jpg')) for l in textwrap.wrap(base64.b64encode(open(f,'rb').read()).decode(),3000)]"
 
       - name: End-to-end paste test
-        continue-on-error: true
         env:
           PYTHONIOENCODING: utf-8
         run: python tests/e2e_paste.py
