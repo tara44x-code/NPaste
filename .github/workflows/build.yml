@@ -5,8 +5,6 @@ on:
   push:
     branches: [main]
     tags: ["v*"]
-  release:
-    types: [published]   # attach both exes to the release (direct download links)
 
 permissions:
   contents: write
@@ -65,8 +63,34 @@ jobs:
           name: ${{ matrix.exe }}
           path: dist/${{ matrix.exe }}.exe
 
-      - name: Attach to release
-        if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@v2
+  release:
+    # After both builds pass on main: publish them as a GitHub Release so
+    # /releases/latest/download/NPASTE.exe is a permanent direct link.
+    needs: build
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read version
+        id: v
+        run: echo "version=$(python3 -c "import re;print(re.search(r'__version__ = \"(.+?)\"', open('npaste/__init__.py').read()).group(1))")" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/download-artifact@v4
         with:
-          files: dist/${{ matrix.exe }}.exe
+          path: dist
+          merge-multiple: true
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.v.outputs.version }}
+          target_commitish: ${{ github.sha }}
+          name: NPASTE ${{ steps.v.outputs.version }}
+          make_latest: true
+          body: |
+            ## تحميل مباشر
+            - **NPASTE.exe** – ويندوز 64-bit (أغلب الحاسبات)
+            - **NPASTE-32bit.exe** – ويندوز 32-bit
+          files: |
+            dist/NPASTE.exe
+            dist/NPASTE-32bit.exe
