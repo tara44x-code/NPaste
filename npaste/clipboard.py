@@ -60,7 +60,7 @@ if sys.platform == "win32":
     _u.RegisterClipboardFormatW.argtypes = (wintypes.LPCWSTR,)
     _u.RegisterClipboardFormatW.restype = wintypes.UINT
 
-    CF_UNICODETEXT = 13
+    CF_TEXT, CF_LOCALE, CF_UNICODETEXT = 1, 16, 13
     GMEM_MOVEABLE = 0x0002
     CF_HTML = _u.RegisterClipboardFormatW("HTML Format")
 
@@ -75,6 +75,32 @@ if sys.platform == "win32":
             _k.GlobalFree(h)
             raise OSError("SetClipboardData failed")
 
+    _k.GetACP.restype = wintypes.UINT
+    _k.GetUserDefaultLCID.restype = wintypes.DWORD
+    _ARABIC_LCID = 0x0801            # Arabic (Iraq)
+
+    def ansi_bytes(text: str) -> tuple[bytes, int]:
+        """Text for old non-Unicode programs (CF_TEXT) + its locale (CF_LOCALE).
+        Windows would otherwise convert using the *keyboard language at copy
+        time*, so Arabic often turns into ???? in those programs."""
+        acp = _k.GetACP()
+        has_arabic = any("\u0600" <= ch <= "\u06ff" for ch in text)
+        codec = f"cp{acp}"
+        try:
+            "".encode(codec)
+        except LookupError:
+            codec = "cp1252"
+        try:
+            data = text.encode(codec)
+            lcid = _ARABIC_LCID if acp == 1256 else _k.GetUserDefaultLCID()
+        except UnicodeEncodeError:
+            if has_arabic:                       # system not set to Arabic: still
+                codec, lcid = "cp1256", _ARABIC_LCID  # give the Arabic code page
+            else:
+                lcid = _k.GetUserDefaultLCID()
+            data = text.encode(codec, errors="replace")
+        return data, lcid
+
     def set_clipboard(text: str, html_fragment: str | None = None) -> None:
         for _ in range(20):                 # another app may hold the clipboard
             if _u.OpenClipboard(None):
@@ -86,6 +112,9 @@ if sys.platform == "win32":
             _u.EmptyClipboard()
             win_text = text.replace("\r\n", "\n").replace("\n", "\r\n")
             _put(CF_UNICODETEXT, (win_text + "\0").encode("utf-16-le"))
+            ansi, lcid = ansi_bytes(win_text)
+            _put(CF_TEXT, ansi + b"\0")
+            _put(CF_LOCALE, lcid.to_bytes(4, "little"))
             if html_fragment:
                 _put(CF_HTML, cf_html(html_fragment) + b"\0")
         finally:

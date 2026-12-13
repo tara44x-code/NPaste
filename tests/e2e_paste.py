@@ -46,6 +46,24 @@ def bg(fn, *a):
 
 
 def main():
+    # old (non-Unicode) programs read CF_TEXT: Arabic must be there in cp1256
+    from npaste.clipboard import set_clipboard
+    set_clipboard(TEXT)
+    user32.OpenClipboard(None)
+    user32.GetClipboardData.restype = ctypes.c_void_p
+    kernel32 = ctypes.windll.kernel32
+    kernel32.GlobalLock.argtypes = (ctypes.c_void_p,)
+    kernel32.GlobalLock.restype = ctypes.c_void_p
+    kernel32.GlobalUnlock.argtypes = (ctypes.c_void_p,)
+    h = user32.GetClipboardData(1)
+    ansi = ctypes.string_at(kernel32.GlobalLock(h)); kernel32.GlobalUnlock(h)
+    h = user32.GetClipboardData(16)
+    lcid = int.from_bytes(ctypes.string_at(kernel32.GlobalLock(h), 4), "little")
+    kernel32.GlobalUnlock(h)
+    user32.CloseClipboard()
+    ansi_ok = ansi == TEXT.encode("cp1256") and lcid == 0x0801
+    print("CF_TEXT bytes ok:", ansi == TEXT.encode("cp1256"), "| CF_LOCALE:", hex(lcid))
+
     app = QApplication(sys.argv)
     app.setLayoutDirection(Qt.RightToLeft)
     box = QLineEdit()
@@ -118,6 +136,7 @@ def main():
         "focus switch": bool(r.get("fg_after")),
         "300 fast keys unchanged": r.get("typed") == letters[:300],
         "no stuck keys": r.get("stuck") == [],
+        "Arabic for old programs (CF_TEXT)": ansi_ok,
     }
     print("results:", {k: (v if k not in ("rich", "typed") else v[-120:]) for k, v in r.items()})
     for name, ok in checks.items():
