@@ -119,7 +119,7 @@ def main():
         (19600, lambda: r.__setitem__("rich", rich.toHtml())),
         (19800, lambda: focus(box)),
         (20400, lambda: (r.__setitem__("fg_before", get_foreground() == int(box.winId())),
-                         force_foreground(int(rich.winId())))),
+                         r.__setitem__("fg_call", force_foreground(int(rich.winId()))))),
         (21000, lambda: r.__setitem__("fg_after", get_foreground() == int(rich.winId()))),
         (21200, lambda: (focus(box), box.clear())),
         (21800, lambda: bg(type_fast)),

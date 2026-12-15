@@ -78,24 +78,47 @@ def get_foreground() -> int:
     return ctypes.windll.user32.GetForegroundWindow() or 0
 
 
-def force_foreground(hwnd: int) -> None:
-    """Bring a window to the front even when our process is not the active one
-    (Windows normally refuses; attaching to the active thread's input allows it)."""
+def force_foreground(hwnd: int) -> bool:
+    """Bring a window to the front even when Windows' foreground lock would
+    refuse it. Tries, in order: plain, attached to the active thread's input,
+    and finally a short Alt tap (Windows lifts the lock when Alt is pressed).
+    Returns True when the window ended up in front."""
     if sys.platform != "win32" or not hwnd:
-        return
+        return False
     import ctypes
+    import time
     from ctypes import wintypes
     u, k = ctypes.windll.user32, ctypes.windll.kernel32
     u.GetWindowThreadProcessId.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.DWORD))
     u.GetForegroundWindow.restype = wintypes.HWND
-    fg = u.GetForegroundWindow()
-    fg_tid = u.GetWindowThreadProcessId(fg, None) if fg else 0
-    me = k.GetCurrentThreadId()
-    attached = bool(fg_tid and fg_tid != me and u.AttachThreadInput(fg_tid, me, True))
-    try:
-        u.ShowWindow(wintypes.HWND(hwnd), 5)          # SW_SHOW
-        u.BringWindowToTop(wintypes.HWND(hwnd))
-        u.SetForegroundWindow(wintypes.HWND(hwnd))
-    finally:
-        if attached:
-            u.AttachThreadInput(fg_tid, me, False)
+    h = wintypes.HWND(hwnd)
+
+    def in_front():
+        return (u.GetForegroundWindow() or 0) == hwnd
+
+    def attempt():
+        fg = u.GetForegroundWindow()
+        fg_tid = u.GetWindowThreadProcessId(fg, None) if fg else 0
+        me = k.GetCurrentThreadId()
+        attached = bool(fg_tid and fg_tid != me and u.AttachThreadInput(fg_tid, me, True))
+        try:
+            if u.IsIconic(h):
+                u.ShowWindow(h, 9)                    # SW_RESTORE
+            else:
+                u.ShowWindow(h, 5)                    # SW_SHOW
+            u.BringWindowToTop(h)
+            u.SetForegroundWindow(h)
+            u.SetActiveWindow(h)
+        finally:
+            if attached:
+                u.AttachThreadInput(fg_tid, me, False)
+
+    attempt()
+    if in_front():
+        return True
+    # Windows lifts the foreground lock after an Alt key press
+    u.keybd_event(0x12, 0x38, 0, 0)
+    u.keybd_event(0x12, 0x38, 2, 0)
+    time.sleep(0.02)
+    attempt()
+    return in_front()
