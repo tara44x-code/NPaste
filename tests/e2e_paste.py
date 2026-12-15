@@ -179,8 +179,14 @@ def main():
     ]
     # PreciseTimer: by default Qt lets timers over 2 s drift by up to 5 %,
     # which can run neighbouring steps out of order
+    timers = []
     for ms, fn in steps:
-        QTimer.singleShot(ms, Qt.PreciseTimer, fn)
+        t = QTimer(app)
+        t.setTimerType(Qt.PreciseTimer)
+        t.setSingleShot(True)
+        t.timeout.connect(fn)
+        t.start(ms)
+        timers.append(t)
     npaste.qt.qexec(app)
 
     checks = {
