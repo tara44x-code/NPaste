@@ -47,6 +47,30 @@ def title(hwnd):
     return buf.value
 
 
+_notepad = {}
+
+
+def start_notepad():
+    import subprocess
+    _notepad["p"] = subprocess.Popen(["notepad.exe"])
+
+
+def notepad_hwnd():
+    if "hwnd" not in _notepad:
+        found = []
+        proc_t = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+
+        def cb(hwnd, _):
+            pid = ctypes.c_ulong()
+            user32.GetWindowThreadProcessId(ctypes.c_void_p(hwnd), ctypes.byref(pid))
+            if pid.value == _notepad["p"].pid and user32.IsWindowVisible(ctypes.c_void_p(hwnd)):
+                found.append(hwnd)
+            return True
+        user32.EnumWindows(proc_t(cb), 0)
+        _notepad["hwnd"] = found[0] if found else 0
+    return _notepad["hwnd"]
+
+
 def bg(fn, *a):
     threading.Thread(target=fn, args=a, daemon=True).start()
 
@@ -106,6 +130,7 @@ def main():
             time.sleep(0.002)
 
     r = {}
+    start_notepad()
     steps = [
         (500, lambda: focus(box)),
         (1500, lambda: bg(lambda: (key(0x11, 0x1D), tap(0x31, 0x02), key(0x11, 0x1D, True)))),
@@ -124,11 +149,10 @@ def main():
         (17100, lambda: bg(paste, "x", "<html><body><p>normal <b>BOLD</b></p></body></html>")),
         (19600, lambda: r.__setitem__("rich", rich.toHtml())),
         (19800, lambda: focus(box)),
-        (20400, lambda: (r.__setitem__("fg_before", get_foreground() == int(box.winId())),
-                         r.__setitem__("fg_call", force_foreground(int(rich.winId()))))),
-        (21000, lambda: (r.__setitem__("fg_after", get_foreground() == int(rich.winId())),
-                                r.__setitem__("fg_who", (get_foreground(), int(box.winId()),
-                                                         int(rich.winId()), title(get_foreground()))))),
+        # quick-search palette case: bring ANOTHER program (Notepad) to the front
+        (20400, lambda: r.__setitem__("fg_call", force_foreground(notepad_hwnd()))),
+        (21000, lambda: (r.__setitem__("fg_after", get_foreground() == notepad_hwnd()),
+                         r.__setitem__("fg_who", title(get_foreground())))),
         (21200, lambda: (focus(box), box.clear())),
         (21800, lambda: bg(type_fast)),
         (26600, lambda: (r.__setitem__("typed", box.text()),
@@ -147,12 +171,14 @@ def main():
         "free shortcut after fixing a typo": r.get("typo") == TEXT,
         "cursor marker": r.get("cursor") == ("abcd", 2),
         "formatted paste": "BOLD" in r.get("rich", "") and "font-weight:" in r.get("rich", ""),
-        "focus switch": bool(r.get("fg_after")),
+        "focus switch to another program": bool(r.get("fg_after")),
         "300 fast keys unchanged": r.get("typed") == letters[:300],
         "no stuck keys": r.get("stuck") == [],
         "Arabic for old programs (CF_TEXT)": ansi_ok,
     }
     print("results:", {k: (v if k not in ("rich", "typed") else v[-120:]) for k, v in r.items()})
+    if "p" in _notepad:
+        _notepad["p"].kill()
     for name, ok in checks.items():
         print(f"E2E {name}:", "PASS" if ok else "FAIL")
     return 0 if all(checks.values()) else 1
