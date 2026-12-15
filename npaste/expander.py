@@ -177,10 +177,13 @@ class Expander:
                 self.word = ""
 
     def _handle(self, vk, scan, shift, caps, combo):
+        """self.word holds the recent text of the current line (not just the
+        current word), so that Backspace over a space brings the previous word
+        back: typing «ادارية٢ », Backspace ×2, «١», Space still expands."""
         if not self.running or self.busy or not self.words:
             return
         hwnd, tid, pid = _foreground()
-        if hwnd != self._hwnd:               # switched window: start a fresh word
+        if hwnd != self._hwnd:               # switched window: start fresh
             self._hwnd = hwnd
             self.word = ""
         if vk in VK_IGNORE:
@@ -189,9 +192,11 @@ class Expander:
             self.word = ""
             return
         if vk in TRIGGERS:
-            word, self.word = self.word, ""
+            text = self.word
+            word = text.split()[-1] if text and not text[-1].isspace() else ""
             sid = self.words.get(norm(word)) if word else None
             if sid is not None and not (self.ignore_own_window and pid == self._own_pid):
+                self.word = ""
                 self.busy = True
                 try:
                     time.sleep(0.03)             # let the space reach the app first
@@ -199,12 +204,15 @@ class Expander:
                     self.on_fire(sid)
                 finally:
                     self.busy = False
+                return
+            sep = {VK_SPACE: " ", VK_TAB: "\t"}.get(vk)
+            self.word = (text + sep)[-80:] if sep else ""   # Enter: new line, start fresh
             return
         if vk == VK_BACK:
             self.word = self.word[:-1]
             return
         ch = _char(vk, scan, tid, shift, caps)
         if ch and ch.isprintable():
-            self.word = (self.word + ch)[-40:]
+            self.word = (self.word + ch)[-80:]
         else:                                # arrows, Esc, Home…: cursor moved
             self.word = ""
