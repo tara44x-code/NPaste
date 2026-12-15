@@ -41,6 +41,12 @@ def tap(vk, scan):
     key(vk, scan, True)
 
 
+def title(hwnd):
+    buf = ctypes.create_unicode_buffer(200)
+    user32.GetWindowTextW(ctypes.c_void_p(hwnd), buf, 200)
+    return buf.value
+
+
 def bg(fn, *a):
     threading.Thread(target=fn, args=a, daemon=True).start()
 
@@ -120,7 +126,9 @@ def main():
         (19800, lambda: focus(box)),
         (20400, lambda: (r.__setitem__("fg_before", get_foreground() == int(box.winId())),
                          r.__setitem__("fg_call", force_foreground(int(rich.winId()))))),
-        (21000, lambda: r.__setitem__("fg_after", get_foreground() == int(rich.winId()))),
+        (21000, lambda: (r.__setitem__("fg_after", get_foreground() == int(rich.winId())),
+                                r.__setitem__("fg_who", (get_foreground(), int(box.winId()),
+                                                         int(rich.winId()), title(get_foreground()))))),
         (21200, lambda: (focus(box), box.clear())),
         (21800, lambda: bg(type_fast)),
         (26600, lambda: (r.__setitem__("typed", box.text()),
