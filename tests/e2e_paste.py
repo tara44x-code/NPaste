@@ -25,7 +25,7 @@ from npaste.expander import Expander  # noqa: E402
 from npaste.hotkeys import HotkeyManager  # noqa: E402
 from npaste.paster import paste  # noqa: E402
 from npaste.storage import Snippet  # noqa: E402
-from npaste.system import force_foreground, get_foreground  # noqa: E402
+from npaste.system import ensure_foreground, force_foreground, get_foreground  # noqa: E402
 
 TEXT = "مديرية امن الافراد / القسم القانوني"
 user32 = ctypes.windll.user32
@@ -69,6 +69,20 @@ def notepad_hwnd():
         user32.EnumWindows(proc_t(cb), 0)
         _notepad["hwnd"] = found[0] if found else 0
     return _notepad["hwnd"]
+
+
+_samples = []
+
+
+def sample_fg():
+    t0 = time.time()
+    last = None
+    while time.time() - t0 < 0.6:
+        w = title(get_foreground()) or str(get_foreground())
+        if w != last:
+            _samples.append((round(time.time() - t0, 3), w))
+            last = w
+        time.sleep(0.01)
 
 
 def bg(fn, *a):
@@ -150,12 +164,14 @@ def main():
         (19600, lambda: r.__setitem__("rich", rich.toHtml())),
         (19800, lambda: focus(box)),
         # quick-search palette case: bring ANOTHER program (Notepad) to the front
-        (20400, lambda: r.__setitem__("fg_call", force_foreground(notepad_hwnd()))),
-        (21000, lambda: (r.__setitem__("fg_after", get_foreground() == notepad_hwnd()),
+        (20400, lambda: (r.__setitem__("fg_call", force_foreground(notepad_hwnd())),
+                         bg(sample_fg))),
+        (21000, lambda: bg(lambda: r.__setitem__("fg_ensure", ensure_foreground(notepad_hwnd())))),
+        (24200, lambda: (r.__setitem__("fg_after", get_foreground() == notepad_hwnd()),
                          r.__setitem__("fg_who", title(get_foreground())))),
-        (21200, lambda: (focus(box), box.clear())),
-        (21800, lambda: bg(type_fast)),
-        (26600, lambda: (r.__setitem__("typed", box.text()),
+        (22800, lambda: (focus(box), box.clear())),
+        (23400, lambda: bg(type_fast)),
+        (28200, lambda: (r.__setitem__("typed", box.text()),
                          r.__setitem__("stuck", [n for n, vk in (("Ctrl", 0x11), ("Alt", 0x12),
                                                 ("Shift", 0x10), ("Win", 0x5B))
                                                  if user32.GetAsyncKeyState(vk) & 0x8000]),
@@ -177,6 +193,7 @@ def main():
         "Arabic for old programs (CF_TEXT)": ansi_ok,
     }
     print("results:", {k: (v if k not in ("rich", "typed") else v[-120:]) for k, v in r.items()})
+    print("focus timeline after switch:", _samples)
     if "p" in _notepad:
         _notepad["p"].kill()
     for name, ok in checks.items():

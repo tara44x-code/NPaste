@@ -122,3 +122,24 @@ def force_foreground(hwnd: int) -> bool:
     time.sleep(0.02)
     attempt()
     return in_front()
+
+
+def ensure_foreground(hwnd: int, timeout: float = 1.2, settle: float = 0.25) -> bool:
+    """Keep bringing hwnd to the front until it has stayed there for `settle`
+    seconds (Windows sometimes hands focus back to the previous window a moment
+    after a switch). Safe to call from a worker thread."""
+    if sys.platform != "win32" or not hwnd:
+        return False
+    import time
+    end = time.time() + timeout
+    stable_since = None
+    while time.time() < end:
+        if get_foreground() == hwnd:
+            stable_since = stable_since or time.time()
+            if time.time() - stable_since >= settle:
+                return True
+        else:
+            stable_since = None
+            force_foreground(hwnd)
+        time.sleep(0.03)
+    return get_foreground() == hwnd

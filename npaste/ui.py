@@ -22,7 +22,7 @@ from .keys import pretty, validate
 from .palette import Palette
 from .paster import paste
 from .storage import Snippet, Store, data_dir
-from .system import (force_foreground, get_foreground, is_autostart_enabled, resource_path,
+from .system import (ensure_foreground, force_foreground, get_foreground, is_autostart_enabled, resource_path,
                      set_autostart)
 from .textvars import MENU as VAR_MENU
 from .widgets import (DeveloperLogo, HotkeyBox, LineEdit, Segmented, SettingRow, SnippetItem, TextEdit,
@@ -745,10 +745,13 @@ class MainWindow(QWidget):
     def _palette_chosen(self, sid: str, hwnd: int):
         if hwnd:
             force_foreground(hwnd)
-        threading.Thread(target=self._delayed_paste, args=(sid,), daemon=True).start()
+        threading.Thread(target=self._delayed_paste, args=(sid, hwnd), daemon=True).start()
 
-    def _delayed_paste(self, sid: str):
-        time.sleep(0.15)
+    def _delayed_paste(self, sid: str, hwnd: int = 0):
+        if hwnd:
+            ensure_foreground(hwnd)       # make sure we paste into the right window
+        else:
+            time.sleep(0.15)
         self._paste_snippet(sid)
 
     # ================================================================ settings
