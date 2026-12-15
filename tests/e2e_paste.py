@@ -167,7 +167,7 @@ def main():
         (20400, lambda: (r.__setitem__("fg_call", force_foreground(notepad_hwnd())),
                          bg(sample_fg))),
         (21000, lambda: bg(lambda: r.__setitem__("fg_ensure", ensure_foreground(notepad_hwnd())))),
-        (24200, lambda: (r.__setitem__("fg_after", get_foreground() == notepad_hwnd()),
+        (22200, lambda: (r.__setitem__("fg_after", get_foreground() == notepad_hwnd()),
                          r.__setitem__("fg_who", title(get_foreground())))),
         (22800, lambda: (focus(box), box.clear())),
         (23400, lambda: bg(type_fast)),
@@ -177,8 +177,10 @@ def main():
                                                  if user32.GetAsyncKeyState(vk) & 0x8000]),
                          app.quit())),
     ]
+    # PreciseTimer: by default Qt lets timers over 2 s drift by up to 5 %,
+    # which can run neighbouring steps out of order
     for ms, fn in steps:
-        QTimer.singleShot(ms, fn)
+        QTimer.singleShot(ms, Qt.PreciseTimer, fn)
     npaste.qt.qexec(app)
 
     checks = {
