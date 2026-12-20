@@ -1,4 +1,5 @@
 """Saving / loading snippets to %APPDATA%/NPASTE/snippets.json."""
+import base64
 import json
 import os
 import shutil
@@ -25,6 +26,9 @@ class Snippet:
     hotkey: str = ""
     abbr: str = ""          # free shortcut word, e.g. «شعبة١» + Space
     group: str = ""         # folder / category
+    kind: str = "text"      # text | clip (exact copy from Word…) | template (Word file)
+    clip: str = ""          # file name in clips/ for kind == "clip"
+    template: str = ""      # path of the Word file for kind == "template"
     rich: bool = False      # paste with formatting
     html: str = ""          # QTextEdit html when rich
     uses: int = 0
@@ -141,11 +145,37 @@ class Store:
             s.last_used = time.time()
             self.save()
 
+    # ------------------------------------------------------------ exact copies
+    def clips_dir(self) -> str:
+        d = os.path.join(os.path.dirname(self.path), "clips")
+        os.makedirs(d, exist_ok=True)
+        return d
+
+    def write_clip(self, sid: str, blob: bytes) -> str:
+        """Saves a capture; returns its file name. Old files are kept so that
+        restoring a backup still finds them."""
+        name = f"{sid}-{int(time.time())}.npclip"
+        with open(os.path.join(self.clips_dir(), name), "wb") as f:
+            f.write(blob)
+        return name
+
+    def read_clip(self, name: str) -> bytes:
+        with open(os.path.join(self.clips_dir(), name), "rb") as f:
+            return f.read()
+
     # ------------------------------------------------------------ export / import
     def export_to(self, path: str) -> int:
+        items = []
+        for s in self.snippets:
+            d = asdict(s)
+            if s.kind == "clip" and s.clip:
+                try:
+                    d["clip_data"] = base64.b64encode(self.read_clip(s.clip)).decode()
+                except OSError:
+                    pass
+            items.append(d)
         with open(path, "w", encoding="utf-8") as f:
-            json.dump({"app": APP_NAME, "snippets": [asdict(s) for s in self.snippets]},
-                      f, ensure_ascii=False, indent=2)
+            json.dump({"app": APP_NAME, "snippets": items}, f, ensure_ascii=False, indent=2)
         return len(self.snippets)
 
     def import_from(self, path: str) -> tuple[int, int]:
@@ -162,6 +192,8 @@ class Store:
         for d in items:
             s = Snippet.from_dict(d)
             s.id, s.uses, s.last_used = uuid.uuid4().hex, 0, 0.0
+            if s.kind == "clip" and d.get("clip_data"):
+                s.clip = self.write_clip(s.id, base64.b64decode(d["clip_data"]))
             if s.hotkey and self.find_by_hotkey(s.hotkey):
                 s.hotkey, conflicts = "", conflicts + 1
             if s.abbr and self.find_by_abbr(s.abbr):

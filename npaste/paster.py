@@ -8,7 +8,7 @@ import sys
 import threading
 import time
 
-from .clipboard import get_text, qt_html_to_fragment, set_clipboard
+from .clipboard import get_text, qt_html_to_fragment, restore_clipboard, set_clipboard
 from .textvars import render
 
 _lock = threading.Lock()
@@ -91,3 +91,22 @@ def paste(text: str, qt_html: str | None = None, cursor_keys: str = "auto") -> N
 
 def paste_text(text: str) -> None:
     paste(text)
+
+
+def paste_clip(items) -> None:
+    """Pastes an exact copy (all formats, e.g. from Word), then restores the
+    previous clipboard text."""
+    if not items:
+        return
+    with _lock:
+        _wait_modifiers_released()
+        previous = get_text()
+        restore_clipboard(items)
+        time.sleep(0.08)
+        send_ctrl_v()
+        time.sleep(0.9)        # big Word content takes a moment to read
+        if previous:
+            try:
+                set_clipboard(previous)
+            except OSError:
+                pass

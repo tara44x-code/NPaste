@@ -58,6 +58,27 @@ def _logic_checks():
     sf = int(head.split("StartFragment:")[1][:10])
     ef = int(head.split("EndFragment:")[1][:10])
     assert raw[sf:ef].decode("utf-8") == frag
+    # exact copies + templates
+    import zipfile
+
+    from npaste.clipboard import clip_html, clip_text, deserialize_clip, serialize_clip
+    from npaste.templates import fill_docx
+    items = [("", 13, "نص\0".encode("utf-16-le")),
+             ("HTML Format", 0, cf_html("<b>عريض</b>") + b"\0"), ("X", 49999, b"\x00\x01")]
+    assert deserialize_clip(serialize_clip(items)) == items
+    assert clip_text(items) == "نص" and clip_html(items) == "<b>عريض</b>"
+    tmp = tempfile.mkdtemp()
+    src, dst = os.path.join(tmp, "t.docx"), os.path.join(tmp, "o.dotx")
+    with zipfile.ZipFile(src, "w") as z:
+        z.writestr("[Content_Types].xml", '<Types><Override ContentType="application/vnd.'
+                   'openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>')
+        z.writestr("word/document.xml", "<w:p><w:r><w:t>{التا</w:t></w:r><w:r><w:t>ريخ}</w:t>"
+                   "</w:r></w:p>")
+    assert fill_docx(src, dst, {"{التاريخ}": "7/12/2026"}) == 1
+    with zipfile.ZipFile(dst) as z:
+        assert "7/12/2026" in z.read("word/document.xml").decode()
+        assert b"template.main" in z.read("[Content_Types].xml")
+
     from npaste.system import _launch_command
     assert _launch_command().endswith("--tray"), _launch_command()
     from npaste.qt import QT6
@@ -111,6 +132,32 @@ def selftest(out_dir: str) -> int:
     for _ in range(20):
         app.processEvents()
     ok = win.grab().save(os.path.join(out_dir, "1-editor.jpg"), quality=85)
+
+    # exact-copy snippet
+    from npaste.clipboard import cf_html as _cf, serialize_clip as _ser
+    clip_items = [("", 13, "كتاب رسمي\0".encode("utf-16-le")),
+                  ("HTML Format", 0, _cf('<p dir="rtl" align="center"><b>جمهورية العراق</b></p>'
+                                         '<table border="1" dir="rtl"><tr><td>العدد</td>'
+                                         '<td>التاريخ</td></tr></table>') + b"\0")]
+    c = Snippet("كتاب رسمي", "كتاب رسمي", "", "كتاب١", group="الكتب الرسمية", kind="clip")
+    c.clip = store.write_clip(c.id, _ser(clip_items))
+    store.upsert(c)
+    tpl = os.path.join(os.environ["APPDATA"], "قالب الكتاب.docx")
+    with open(tpl, "wb") as fh:
+        fh.write(b"PK")
+    t = Snippet("قالب الكتاب", "", "", "قالب١", kind="template", template=tpl)
+    store.upsert(t)
+    win.refresh_list()
+    win.select(c.id)
+    for _ in range(20):
+        app.processEvents()
+    ok &= win.grab().save(os.path.join(out_dir, "5-clip.jpg"), quality=85)
+    win.select(t.id)
+    win.abbr_edit.setText("شعبة1")          # duplicate on purpose -> red warning
+    for _ in range(20):
+        app.processEvents()
+    assert "مستخدمة" in win.abbr_warn.text()
+    ok &= win.grab().save(os.path.join(out_dir, "6-template-dup.jpg"), quality=85)
 
     win.tab_group.button(1).click()
     for _ in range(10):

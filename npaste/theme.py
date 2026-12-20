@@ -103,6 +103,8 @@ def qss() -> str:
     #devCard {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 {c['CARD']},
         stop:1 {c['CARD_ACTIVE']}); border: 1px solid {c['BORDER']}; border-radius: 16px; }}
     #devCaption {{ color: {c['MUTED']}; font-size: 13px; letter-spacing: 0px; }}
+    #warn {{ color: {c['DANGER']}; font-size: 12px; font-weight: 700; }}
+    QLineEdit[error="true"] {{ border-color: {c['DANGER']}; }}
     #groupHeader {{ color: {c['ACCENT3']}; font-size: 12px; font-weight: 700; padding: 8px 6px 2px 6px; }}
     #usage {{ color: {c['MUTED']}; font-size: 12px; }}
 

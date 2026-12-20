@@ -122,3 +122,120 @@ if sys.platform == "win32":
 else:
     def set_clipboard(text: str, html_fragment: str | None = None) -> None:
         pyperclip.copy(text)
+
+
+# ------------------------------------------------------------ exact copies
+# "نسخة طبق الأصل": keep every clipboard format an app (e.g. Word) offered,
+# so pasting later gives the same result as the original Ctrl+C – text boxes,
+# tables, pictures, fonts.
+CLIP_MAGIC = b"NPCLIP1\n"
+_SKIP_IDS = {2, 3, 9, 14, 0x80, 0x81, 0x82, 0x83, 0x8E}   # GDI handles, not memory
+_SKIP_NAMES = {"Ole Private Data"}                          # pointer to a live object
+
+
+def serialize_clip(items) -> bytes:
+    out = bytearray(CLIP_MAGIC)
+    for name, fmt, data in items:
+        nb = name.encode("utf-8")
+        out += len(nb).to_bytes(2, "little") + nb
+        out += int(fmt).to_bytes(4, "little") + len(data).to_bytes(4, "little") + data
+    return bytes(out)
+
+
+def deserialize_clip(blob: bytes):
+    if not blob.startswith(CLIP_MAGIC):
+        raise ValueError("not an NPASTE clip")
+    items, i = [], len(CLIP_MAGIC)
+    while i < len(blob):
+        n = int.from_bytes(blob[i:i + 2], "little"); i += 2
+        name = blob[i:i + n].decode("utf-8"); i += n
+        fmt = int.from_bytes(blob[i:i + 4], "little"); i += 4
+        size = int.from_bytes(blob[i:i + 4], "little"); i += 4
+        items.append((name, fmt, blob[i:i + size])); i += size
+    return items
+
+
+def clip_text(items) -> str:
+    for name, fmt, data in items:
+        if fmt == 13 and not name:                       # CF_UNICODETEXT
+            return data.decode("utf-16-le", errors="ignore").split("\0")[0]
+    return ""
+
+
+def clip_html(items) -> str:
+    """The HTML fragment of a capture (for the preview), or ''."""
+    for name, fmt, data in items:
+        if name == "HTML Format":
+            raw = data.split(b"\0")[0].decode("utf-8", errors="ignore")
+            a, b = raw.find("<!--StartFragment-->"), raw.find("<!--EndFragment-->")
+            return raw[a + 20:b] if a >= 0 and b > a else raw
+    return ""
+
+
+if sys.platform == "win32":
+    _u.EnumClipboardFormats.argtypes = (wintypes.UINT,)
+    _u.EnumClipboardFormats.restype = wintypes.UINT
+    _u.GetClipboardData.argtypes = (wintypes.UINT,)
+    _u.GetClipboardData.restype = wintypes.HANDLE
+    _u.GetClipboardFormatNameW.argtypes = (wintypes.UINT, wintypes.LPWSTR, ctypes.c_int)
+    _k.GlobalSize.argtypes = (wintypes.HGLOBAL,)
+    _k.GlobalSize.restype = ctypes.c_size_t
+
+    def _open():
+        for _ in range(20):
+            if _u.OpenClipboard(None):
+                return
+            time.sleep(0.02)
+        raise OSError("clipboard busy")
+
+    def capture_clipboard():
+        """[(format name or '', format id, bytes)] in the order the app offered them."""
+        _open()
+        items = []
+        try:
+            fmt = 0
+            while True:
+                fmt = _u.EnumClipboardFormats(fmt)
+                if not fmt:
+                    break
+                if fmt in _SKIP_IDS:
+                    continue
+                name = ""
+                if fmt >= 0xC000:
+                    buf = ctypes.create_unicode_buffer(256)
+                    if _u.GetClipboardFormatNameW(fmt, buf, 256):
+                        name = buf.value
+                if name in _SKIP_NAMES:
+                    continue
+                h = _u.GetClipboardData(fmt)
+                if not h:
+                    continue
+                size = _k.GlobalSize(h)
+                p = _k.GlobalLock(h)
+                if not p:
+                    continue
+                try:
+                    items.append((name, fmt, ctypes.string_at(p, size)))
+                finally:
+                    _k.GlobalUnlock(h)
+        finally:
+            _u.CloseClipboard()
+        return items
+
+    def restore_clipboard(items) -> None:
+        _open()
+        try:
+            _u.EmptyClipboard()
+            for name, fmt, data in items:
+                fid = _u.RegisterClipboardFormatW(name) if name else fmt
+                if data:
+                    _put(fid, data)
+        finally:
+            _u.CloseClipboard()
+else:
+    def capture_clipboard():
+        t = get_text()
+        return [("", 13, (t + "\0").encode("utf-16-le"))] if t else []
+
+    def restore_clipboard(items) -> None:
+        pyperclip.copy(clip_text(items))

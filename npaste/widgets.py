@@ -302,7 +302,14 @@ class SnippetItem(QAbstractButton):
         super().__init__(parent)
         self.sid = snippet.id
         self.title = snippet.title or "(بدون عنوان)"
-        self.preview = " ".join(snippet.text.split())
+        kind = getattr(snippet, "kind", "text")
+        if kind == "template":
+            import os
+            self.preview = "📄 قالب: " + os.path.basename(snippet.template)
+        elif kind == "clip":
+            self.preview = "📋 نسخة طبق الأصل · " + " ".join(snippet.text.split())
+        else:
+            self.preview = " ".join(snippet.text.split())
         self.abbr = getattr(snippet, "abbr", "")
         # LRI…PDI keeps "Ctrl + 1" in Latin order inside the RTL widget
         self.hk = f"\u2066{pretty(snippet.hotkey)}\u2069" if snippet.hotkey else ""

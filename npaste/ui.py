@@ -15,15 +15,17 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QColorDialog, QComboB
 
 from . import APP_NAME, DEVELOPER, REPO_URL, __version__
 from . import theme as T
-from .clipboard import qt_html_to_fragment, set_clipboard
+from .clipboard import (capture_clipboard, clip_html, clip_text, deserialize_clip, get_text,
+                        qt_html_to_fragment, restore_clipboard, serialize_clip, set_clipboard)
 from .expander import Expander
 from .hotkeys import HotkeyManager
 from .keys import pretty, validate
 from .palette import Palette
-from .paster import paste
+from .paster import paste, paste_clip
 from .storage import Snippet, Store, data_dir
 from .system import (ensure_foreground, force_foreground, get_foreground, is_autostart_enabled, resource_path,
                      set_autostart)
+from .templates import TEMPLATE_EXTS, open_template
 from .textvars import MENU as VAR_MENU
 from .widgets import (DeveloperLogo, HotkeyBox, LineEdit, Segmented, SettingRow, SnippetItem, TextEdit,
                       button, label)
@@ -37,6 +39,7 @@ class Bridge(QObject):
     """Signals let worker threads (hotkeys / typing) talk to the Qt thread safely."""
     used = Signal(str)
     open_palette = Signal(int)
+    error = Signal(str)
 
 
 class MainWindow(QWidget):
@@ -60,6 +63,7 @@ class MainWindow(QWidget):
         self.bridge = Bridge()
         self.bridge.used.connect(self._on_used)
         self.bridge.open_palette.connect(self.open_palette)
+        self.bridge.error.connect(lambda m: self.flash(m, "DANGER", 8000))
         self.hotkeys = HotkeyManager(self._paste_snippet)
         self.hotkeys.paused = bool(store.settings.get("paused"))
         self.expander = Expander(self._paste_snippet)
@@ -240,7 +244,21 @@ class MainWindow(QWidget):
         v.addLayout(top)
 
         v.addSpacing(4)
-        v.addWidget(label("النص اللي ينلصق", "label"))
+        kind_row = QHBoxLayout()
+        kind_row.addWidget(label("نوع الموضوع", "label"))
+        self.kind_seg = Segmented(["نص", "نسخة طبق الأصل", "قالب وورد"])
+        self.kind_seg.changed.connect(self._kind_changed)
+        kind_row.addWidget(self.kind_seg)
+        kind_row.addStretch(1)
+        v.addLayout(kind_row)
+
+        self.kind_stack = QStackedWidget()
+        # --- page 0: text
+        text_page = QWidget()
+        tv = QVBoxLayout(text_page)
+        tv.setContentsMargins(0, 0, 0, 0)
+        tv.setSpacing(6)
+        tv.addWidget(label("النص اللي ينلصق", "label"))
         bar = QHBoxLayout()
         bar.setSpacing(6)
         self.rich_seg = Segmented(["نص عادي", "مع التنسيق"])
@@ -271,12 +289,16 @@ class MainWindow(QWidget):
         var_btn.setMinimumWidth(var_btn.sizeHint().width() + 18)  # Qt 5 reserves room for the arrow
         bar.addStretch(1)
         bar.addWidget(var_btn)
-        v.addLayout(bar)
+        tv.addLayout(bar)
 
         self.text_edit = TextEdit()
         self.text_edit.setPlaceholderText(
             "اكتب أو الصق النص هنا. تگدر تستخدم {التاريخ} و {الوقت}، و {هنا} حتى يرجع المؤشر لهذا المكان.")
-        v.addWidget(self.text_edit, 1)
+        tv.addWidget(self.text_edit, 1)
+        self.kind_stack.addWidget(text_page)
+        self.kind_stack.addWidget(self._clip_page())
+        self.kind_stack.addWidget(self._template_page())
+        v.addWidget(self.kind_stack, 1)
 
         v.addSpacing(4)
         keys = QGridLayout()
@@ -299,6 +321,11 @@ class MainWindow(QWidget):
         clear.setToolTip("مسح الاختصار")
         hk_row.addWidget(clear)
         keys.addLayout(hk_row, 1, 1)
+        self.abbr_warn = label("", "warn")
+        self.hk_warn = label("", "warn")
+        keys.addWidget(self.abbr_warn, 2, 0)
+        keys.addWidget(self.hk_warn, 2, 1)
+        self.abbr_edit.textChanged.connect(self._check_abbr)
         keys.setColumnStretch(0, 1)
         keys.setColumnStretch(1, 1)
         v.addLayout(keys)
@@ -306,7 +333,8 @@ class MainWindow(QWidget):
         v.addSpacing(8)
         actions = QHBoxLayout()
         actions.addWidget(button("💾  حفظ", "primary", self.save))
-        actions.addWidget(button("نسخ للحافظة", "second", self._copy_current))
+        self.copy_btn = button("نسخ للحافظة", "second", self._copy_current)
+        actions.addWidget(self.copy_btn)
         actions.addSpacing(10)
         self.usage_label = label("", "usage")
         actions.addWidget(self.usage_label)
@@ -314,6 +342,55 @@ class MainWindow(QWidget):
         self.delete_btn = button("🗑  حذف", "danger", self.delete)
         actions.addWidget(self.delete_btn)
         v.addLayout(actions)
+        return page
+
+    def _clip_page(self):
+        page = QWidget()
+        v = QVBoxLayout(page)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(6)
+        hint = label("حدد الكتاب أو الجزء بالوورد واضغط Ctrl+C، بعدين اضغط «التقاط». "
+                     "ينحفظ مثل ما هو بالضبط (مربعات النص، الجداول، الصور، الخطوط) "
+                     "وينلصق بالوورد نفس الأصل. للتعديل: عدّله بالوورد، انسخه، والتقطه من جديد.",
+                     "hint")
+        hint.setWordWrap(True)
+        v.addWidget(hint)
+        row = QHBoxLayout()
+        row.addWidget(button("📋  التقاط من الحافظة", "primary", self._capture_clip))
+        self.clip_info = label("", "usage")
+        row.addWidget(self.clip_info)
+        row.addStretch(1)
+        v.addLayout(row)
+        self.clip_preview = TextEdit()
+        self.clip_preview.setReadOnly(True)
+        self.clip_preview.setPlaceholderText("هنا تطلع معاينة للنسخة بعد الالتقاط")
+        v.addWidget(self.clip_preview, 1)
+        self.pending_clip = None       # captured items not saved yet
+        return page
+
+    def _template_page(self):
+        page = QWidget()
+        v = QVBoxLayout(page)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(8)
+        hint = label("اختار ملف وورد (‎.docx أو ‎.dotx). من تضغط الاختصار ينفتح كتاب جديد منه، "
+                     "والملف الأصلي ما يتغير. اكتب داخل الملف {التاريخ} {اليوم} {الشهر} {السنة} "
+                     "{الوقت} حتى تتعبى تلقائياً، حتى بالترويسة ومربعات النص.", "hint")
+        hint.setWordWrap(True)
+        v.addWidget(hint)
+        row = QHBoxLayout()
+        self.template_edit = LineEdit()
+        self.template_edit.setReadOnly(True)
+        self.template_edit.setPlaceholderText("ما اخترت ملف بعد")
+        row.addWidget(self.template_edit, 1)
+        row.addWidget(button("📂  اختيار ملف…", "", self._choose_template))
+        v.addLayout(row)
+        row2 = QHBoxLayout()
+        row2.addWidget(button("▶  تجربة (كتاب جديد)", "second", self._try_template))
+        row2.addWidget(button("✎  فتح الأصل للتعديل", "", self._edit_template))
+        row2.addStretch(1)
+        v.addLayout(row2)
+        v.addStretch(1)
         return page
 
     def _settings_page(self):
@@ -524,8 +601,15 @@ class MainWindow(QWidget):
         self.rich_seg.set_index(1 if s and s.rich else 0)
         self._update_fmt_buttons()
         self.abbr_edit.setText(s.abbr if s else "")
+        self.pending_clip = None
+        self.template_edit.setText(s.template if s else "")
+        kind = s.kind if s else "text"
+        self.kind_seg.set_index({"text": 0, "clip": 1, "template": 2}.get(kind, 0))
+        self._show_kind(kind)
+        self._load_clip_preview(s)
         self.pending_hotkey = s.hotkey if s else ""
         self.hotkey_box.set_hotkey(self.pending_hotkey)
+        self.hk_warn.setText("")
         self.delete_btn.setEnabled(bool(s))
         self._update_usage(s)
         self.tab_group.button(0).setChecked(True)
@@ -549,35 +633,58 @@ class MainWindow(QWidget):
         self.flash("موضوع جديد – اكتب العنوان والنص واضغط حفظ", "ACCENT")
 
     def save(self):
+        kind = self._kind()
+        old = self.store.get(self.current_id)
         title = self.title_edit.text().strip()
-        text = self.text_edit.toPlainText()
-        if not text.strip():
-            self.flash("النص فارغ، اكتب شي أولاً", "DANGER")
-            return
+        clip_name, template = "", ""
+        if kind == "clip":
+            if self.pending_clip is None and not (old and old.kind == "clip" and old.clip):
+                self.flash("اضغط «التقاط من الحافظة» أولاً", "DANGER")
+                return
+            items = self.pending_clip
+            text = clip_text(items) if items else (old.text if old else "")
+        elif kind == "template":
+            template = self.template_edit.text().strip()
+            if not template or not os.path.exists(template):
+                self.flash("اختار ملف وورد موجود أولاً", "DANGER")
+                return
+            text = ""
+            title = title or os.path.splitext(os.path.basename(template))[0]
+        else:
+            text = self.text_edit.toPlainText()
+            if not text.strip():
+                self.flash("النص فارغ، اكتب شي أولاً", "DANGER")
+                return
         if not title:
-            title = text.strip().splitlines()[0][:40]
+            title = (text.strip().splitlines() or ["موضوع"])[0][:40]
         if self.pending_hotkey:
             other = self.store.find_by_hotkey(self.pending_hotkey, exclude_id=self.current_id)
             if other or self.pending_hotkey == self.store.settings.get("palette_hotkey"):
-                who = f"بموضوع «{other.title}»" if other else "للوحة البحث"
-                self.flash(f"الاختصار مستخدم {who}", "DANGER")
+                self._conflict(f"اختصار الكيبورد «{pretty(self.pending_hotkey)}» مستخدم "
+                               + (f"بموضوع «{other.title}»." if other else "للوحة البحث السريع."),
+                               other)
                 return
         abbr = self.abbr_edit.text().strip()
         if abbr:
             if any(ch.isspace() for ch in abbr):
-                self.flash("الاختصار الحر لازم يكون كلمة وحدة بدون مسافات", "DANGER")
+                self._conflict("الاختصار الحر لازم يكون كلمة وحدة بدون مسافات.", None)
                 return
             other = self.store.find_by_abbr(abbr, exclude_id=self.current_id)
             if other:
-                self.flash(f"الكلمة «{abbr}» مستخدمة بموضوع «{other.title}»", "DANGER")
+                self._conflict(f"الكلمة «{abbr}» مستخدمة بموضوع «{other.title}».", other)
                 return
-        old = self.store.get(self.current_id)
+        rich = kind == "text" and self.text_edit.rich
         s = Snippet(title, text, self.pending_hotkey, abbr,
                     group=self.group_edit.currentText().strip(),
-                    rich=self.text_edit.rich,
-                    html=self.text_edit.toHtml() if self.text_edit.rich else "")
+                    rich=rich, html=self.text_edit.toHtml() if rich else "",
+                    kind=kind, template=template)
         if old:
             s.id, s.uses, s.last_used, s.created = old.id, old.uses, old.last_used, old.created
+            if kind == "clip" and self.pending_clip is None:
+                s.clip = old.clip
+        if kind == "clip" and self.pending_clip is not None:
+            s.clip = self.store.write_clip(s.id, serialize_clip(self.pending_clip))
+            self.pending_clip = None
         self.store.upsert(s)
         self.current_id = s.id
         self.refresh_groups()
@@ -612,6 +719,12 @@ class MainWindow(QWidget):
         return box.clickedButton() is yes
 
     def _copy_current(self):
+        if self._kind() == "clip":
+            items = self.pending_clip or self._saved_clip_items()
+            if items:
+                restore_clipboard(items)
+                self.flash("انسخت النسخة طبق الأصل للحافظة ✓", "ACCENT3")
+            return
         html = qt_html_to_fragment(self.text_edit.toHtml()) if self.text_edit.rich else None
         set_clipboard(self.text_edit.toPlainText(), html)
         self.flash("انسخ للحافظة ✓", "ACCENT3")
@@ -668,6 +781,103 @@ class MainWindow(QWidget):
         self.text_edit.setAlignment(align | Qt.AlignAbsolute)
         self.text_edit.setFocus()
 
+    # ----- kinds
+    def _kind(self) -> str:
+        return ("text", "clip", "template")[max(0, self.kind_seg.group.checkedId())]
+
+    def _show_kind(self, kind: str):
+        self.kind_stack.setCurrentIndex({"text": 0, "clip": 1, "template": 2}[kind])
+        self.copy_btn.setEnabled(kind != "template")
+
+    def _kind_changed(self, i: int):
+        self._show_kind(("text", "clip", "template")[i])
+
+    def _saved_clip_items(self):
+        s = self.store.get(self.current_id)
+        if s and s.kind == "clip" and s.clip:
+            try:
+                return deserialize_clip(self.store.read_clip(s.clip))
+            except (OSError, ValueError):
+                return None
+        return None
+
+    def _load_clip_preview(self, s):
+        items = self._saved_clip_items() if s and s.kind == "clip" else None
+        self._show_clip(items)
+
+    def _show_clip(self, items):
+        if not items:
+            self.clip_preview.clear()
+            self.clip_info.setText("")
+            return
+        html = clip_html(items)
+        if html:
+            self.clip_preview.setHtml(html)
+        else:
+            self.clip_preview.setPlainText(clip_text(items))
+        size = sum(len(d) for _, _, d in items)
+        self.clip_info.setText(f"✓ {len(items)} صيغة · {size / 1024:.0f} KB")
+
+    def _capture_clip(self):
+        try:
+            items = capture_clipboard()
+        except OSError as e:
+            self.flash(f"ما كدرت أقرا الحافظة: {e}", "DANGER")
+            return
+        if not items:
+            self.flash("الحافظة فارغة – انسخ من الوورد أولاً (Ctrl+C)", "DANGER")
+            return
+        self.pending_clip = items
+        self._show_clip(items)
+        if not self.title_edit.text().strip():
+            first = (clip_text(items).strip().splitlines() or [""])[0][:40]
+            self.title_edit.setText(first)
+        self.flash("✓ تم الالتقاط – اضغط حفظ", "GOOD")
+
+    def _choose_template(self):
+        start = os.path.dirname(self.template_edit.text()) or os.path.expanduser("~")
+        path, _ = QFileDialog.getOpenFileName(
+            self, "اختار ملف وورد", start, "Word (" + " ".join(TEMPLATE_EXTS) + ")")
+        if path:
+            self.template_edit.setText(os.path.normpath(path))
+            if not self.title_edit.text().strip():
+                self.title_edit.setText(os.path.splitext(os.path.basename(path))[0])
+
+    def _try_template(self):
+        path = self.template_edit.text().strip()
+        try:
+            open_template(path, get_text() or "")
+        except OSError as e:
+            self.flash(f"ما كدرت أفتح الملف: {e}", "DANGER")
+
+    def _edit_template(self):
+        path = self.template_edit.text().strip()
+        if path and os.path.exists(path):
+            self._open_folder(path)
+
+    # ----- duplicate warnings
+    def _check_abbr(self, *_):
+        abbr = self.abbr_edit.text().strip()
+        other = self.store.find_by_abbr(abbr, exclude_id=self.current_id) if abbr else None
+        bad = bool(abbr) and (other is not None or any(ch.isspace() for ch in abbr))
+        self.abbr_warn.setText(
+            f"⚠ مستخدمة بموضوع «{other.title}»" if other else
+            ("⚠ لازم تكون كلمة وحدة بدون مسافات" if bad else ""))
+        self.abbr_edit.setProperty("error", bad)
+        self.abbr_edit.style().unpolish(self.abbr_edit)
+        self.abbr_edit.style().polish(self.abbr_edit)
+
+    def _conflict(self, text: str, other):
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Warning)
+        box.setWindowTitle("اختصار مكرر")
+        box.setText(text + "\nغيّر الاختصار حتى تگدر تحفظ.")
+        go = box.addButton("افتح الموضوع الثاني", QMessageBox.ActionRole) if other else None
+        box.addButton("حسناً", QMessageBox.AcceptRole)
+        qexec(box)
+        if other and box.clickedButton() is go:
+            self.select(other.id)
+
     # ================================================================ hotkeys
     def _on_recording(self, on: bool):
         if on:
@@ -681,10 +891,13 @@ class MainWindow(QWidget):
         if err:
             self.flash(err, "DANGER")
         elif other:
-            self.flash(f"«{pretty(hk)}» مستخدم بموضوع «{other.title}»", "DANGER")
+            self.hk_warn.setText(f"⚠ «{pretty(hk)}» مستخدم بموضوع «{other.title}»")
+            self._conflict(f"اختصار الكيبورد «{pretty(hk)}» مستخدم بموضوع «{other.title}».", other)
         elif hk == self.store.settings.get("palette_hotkey"):
-            self.flash(f"«{pretty(hk)}» مستخدم للوحة البحث السريع", "DANGER")
+            self.hk_warn.setText(f"⚠ «{pretty(hk)}» مستخدم للوحة البحث")
+            self._conflict(f"اختصار الكيبورد «{pretty(hk)}» مستخدم للوحة البحث السريع.", None)
         else:
+            self.hk_warn.setText("")
             self.pending_hotkey = hk
             self.hotkey_box.set_hotkey(hk)
             self.flash(f"الاختصار {pretty(hk)} – اضغط حفظ", "ACCENT2")
@@ -725,8 +938,17 @@ class MainWindow(QWidget):
         s = self.store.get(sid)
         if not s:
             return
-        paste(s.text, s.html if s.rich and s.html else None,
-              self.store.settings.get("cursor_keys", "right"))
+        try:
+            if s.kind == "clip":
+                paste_clip(deserialize_clip(self.store.read_clip(s.clip)))
+            elif s.kind == "template":
+                open_template(s.template, get_text() or "")
+            else:
+                paste(s.text, s.html if s.rich and s.html else None,
+                      self.store.settings.get("cursor_keys", "right"))
+        except (OSError, ValueError) as e:
+            self.bridge.error.emit(f"ما كدرت أنفّذ «{s.title}»: {e}")
+            return
         self.bridge.used.emit(sid)
 
     def _on_used(self, sid: str):

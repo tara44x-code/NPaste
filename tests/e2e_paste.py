@@ -23,7 +23,7 @@ from PySide6.QtWidgets import QApplication, QLineEdit, QTextEdit  # noqa: E402
 
 from npaste.expander import Expander  # noqa: E402
 from npaste.hotkeys import HotkeyManager  # noqa: E402
-from npaste.paster import paste  # noqa: E402
+from npaste.paster import paste, paste_clip  # noqa: E402
 from npaste.storage import Snippet  # noqa: E402
 from npaste.system import ensure_foreground, force_foreground, get_foreground  # noqa: E402
 
@@ -106,6 +106,18 @@ def main():
     kernel32.GlobalUnlock(h)
     user32.CloseClipboard()
     ansi_ok = ansi == TEXT.encode("cp1256") and lcid == 0x0801
+
+    # exact copy: every format (also custom ones) must survive capture/restore
+    from npaste.clipboard import capture_clipboard, cf_html, restore_clipboard
+    original = [("", 13, "CLIPTEXT\0".encode("utf-16-le")),
+                ("HTML Format", 0, cf_html("<p>x <b>BOLDCLIP</b></p>") + b"\0"),
+                ("NPASTE Test Format", 0, bytes(range(256)) * 4)]
+    restore_clipboard(original)
+    clip_cap = capture_clipboard()
+    names = {n or str(f): d for n, f, d in clip_cap}
+    clip_roundtrip = (names.get("NPASTE Test Format") == bytes(range(256)) * 4
+                      and "HTML Format" in names and "13" in names)
+    print("captured formats:", [n or f for n, f, _ in clip_cap])
     print("CF_TEXT bytes ok:", ansi == TEXT.encode("cp1256"), "| CF_LOCALE:", hex(lcid))
 
     app = QApplication(sys.argv)
@@ -174,8 +186,11 @@ def main():
         (28200, lambda: (r.__setitem__("typed", box.text()),
                          r.__setitem__("stuck", [n for n, vk in (("Ctrl", 0x11), ("Alt", 0x12),
                                                 ("Shift", 0x10), ("Win", 0x5B))
-                                                 if user32.GetAsyncKeyState(vk) & 0x8000]),
-                         app.quit())),
+                                                 if user32.GetAsyncKeyState(vk) & 0x8000]))),
+        # exact copy («نسخة طبق الأصل»): capture -> clipboard changes -> paste the copy
+        (28400, lambda: (set_clipboard("something else"), focus(rich), rich.clear())),
+        (29000, lambda: bg(paste_clip, clip_cap)),
+        (31500, lambda: (r.__setitem__("clip", rich.toHtml()), app.quit())),
     ]
     # PreciseTimer: by default Qt lets timers over 2 s drift by up to 5 %,
     # which can run neighbouring steps out of order
@@ -199,8 +214,11 @@ def main():
         "300 fast keys unchanged": r.get("typed") == letters[:300],
         "no stuck keys": r.get("stuck") == [],
         "Arabic for old programs (CF_TEXT)": ansi_ok,
+        "exact copy keeps every format": clip_roundtrip,
+        "exact copy pastes (bold kept)": "BOLDCLIP" in r.get("clip", "")
+        and "font-weight:" in r.get("clip", "").split("BOLDCLIP")[0][-120:],
     }
-    print("results:", {k: (v if k not in ("rich", "typed") else v[-120:]) for k, v in r.items()})
+    print("results:", {k: (v if k not in ("rich", "typed", "clip") else v[-160:]) for k, v in r.items()})
     print("focus timeline after switch:", _samples)
     if "p" in _notepad:
         _notepad["p"].kill()

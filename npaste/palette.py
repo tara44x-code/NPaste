@@ -71,7 +71,8 @@ class Palette(QWidget):
             if q and q not in hay:
                 continue
             extra = "   ·   ".join(x for x in (s.abbr, pretty(s.hotkey), s.group) if x)
-            preview = " ".join(s.text.split())[:70]
+            preview = ("📄 قالب وورد" if s.kind == "template" else
+                       ("📋 " if s.kind == "clip" else "") + " ".join(s.text.split())[:70])
             item = QListWidgetItem(f"{s.title}\n{preview}" + (f"\n{extra}" if extra else ""))
             item.setData(Qt.UserRole, s.id)
             self.list.addItem(item)
