@@ -548,7 +548,8 @@ class MainWindow(QWidget):
         while self.list_lay.count():
             it = self.list_lay.takeAt(0)
             if it.widget():
-                it.widget().deleteLater()
+                it.widget().hide()          # deleteLater is deferred: hide now so
+                it.widget().deleteLater()   # old rows never overlap the new ones
 
         shown = self._visible()
         groups = self.store.groups()
@@ -816,7 +817,8 @@ class MainWindow(QWidget):
         else:
             self.clip_preview.setPlainText(clip_text(items))
         size = sum(len(d) for _, _, d in items)
-        self.clip_info.setText(f"✓ {len(items)} صيغة · {size / 1024:.0f} KB")
+        self.clip_info.setText(f"✓ {len(items)} صيغة · " + (f"{size / 1024:.0f} KB" if size >= 1024
+                                                              else f"{size} بايت"))
 
     def _capture_clip(self):
         try:
