@@ -1,4 +1,6 @@
 """Main window (PySide6 / Qt – full Arabic RTL support)."""
+
+from __future__ import annotations  # Python 3.8 (Windows 7) support
 import os
 import threading
 import time

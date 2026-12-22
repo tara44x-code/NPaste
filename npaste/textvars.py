@@ -1,4 +1,6 @@
 """Variables such as {التاريخ} and the {هنا} cursor marker."""
+
+from __future__ import annotations  # Python 3.8 (Windows 7) support
 import html as _html
 import re
 from datetime import datetime

@@ -3,6 +3,8 @@
 Word, Outlook and browsers read the "HTML Format" entry and keep bold,
 colours, alignment...; plain editors read the Unicode text entry.
 """
+
+from __future__ import annotations  # Python 3.8 (Windows 7) support
 import re
 import sys
 

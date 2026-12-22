@@ -4,6 +4,8 @@ Steps: wait for Ctrl/Alt release -> fill variables -> clipboard (text + HTML)
 -> Ctrl+V -> move the cursor back to {هنا} -> restore the old clipboard.
 Uses virtual-key codes, so it works with Arabic or any keyboard layout.
 """
+
+from __future__ import annotations  # Python 3.8 (Windows 7) support
 import sys
 import threading
 import time

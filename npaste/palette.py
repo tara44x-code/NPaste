@@ -1,6 +1,8 @@
 """Quick-search palette: a small always-on-top box opened by a global hotkey.
 Type part of a title / word / text, press Enter, and the snippet is pasted
 into the window you were working in."""
+
+from __future__ import annotations  # Python 3.8 (Windows 7) support
 from PySide6.QtCore import QEvent, Qt, Signal
 from PySide6.QtGui import QCursor, QGuiApplication
 from PySide6.QtWidgets import (QFrame, QListWidget, QListWidgetItem, QVBoxLayout, QWidget)

@@ -1,4 +1,6 @@
 """Custom widgets: Arabic-friendly text inputs, hotkey recorder, list items."""
+
+from __future__ import annotations  # Python 3.8 (Windows 7) support
 from .qt import qexec  # noqa: I001 - must come before PySide6
 from PySide6.QtCore import QEvent, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen

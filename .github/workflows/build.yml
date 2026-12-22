@@ -19,12 +19,22 @@ jobs:
           - arch: x64           # Windows 10/11 64-bit – PySide6 (Qt 6)
             python: "3.12"
             reqs: requirements.txt
+            pyinstaller: pyinstaller
             exe: NPASTE
-          - arch: x86           # Windows 32-bit – PySide2 (Qt 5)
-            python: "3.10"
+            ucrt: ""
+          - arch: x86           # Windows 7/8/10/11 32-bit – Python 3.8 + PySide2 (Qt 5)
+            python: "3.8"
             reqs: requirements-32bit.txt
+            pyinstaller: pyinstaller==5.13.2
             exe: NPASTE-32bit
-    name: build (${{ matrix.arch }})
+            ucrt: x86
+          - arch: x64           # Windows 7/8 64-bit – Python 3.8 + PySide2 (Qt 5)
+            python: "3.8"
+            reqs: requirements-32bit.txt
+            pyinstaller: pyinstaller==5.13.2
+            exe: NPASTE-Win7-64bit
+            ucrt: x64
+    name: build (${{ matrix.exe }})
     steps:
       - uses: actions/checkout@v4
 
@@ -34,7 +44,7 @@ jobs:
           architecture: ${{ matrix.arch }}
 
       - name: Install dependencies
-        run: python -m pip install -r ${{ matrix.reqs }} pyinstaller
+        run: python -m pip install -r ${{ matrix.reqs }} "${{ matrix.pyinstaller }}" pefile
 
       - name: Self-test (logic checks + screenshots)
         env:
@@ -42,18 +52,29 @@ jobs:
         run: |
           python main.py --selftest shots
           if ($LASTEXITCODE) { exit 1 }
-          python -c "import base64,glob,textwrap,os;[print('B64[${{ matrix.arch }}-'+os.path.basename(f)+']:'+l) for f in sorted(glob.glob('shots/*.jpg')) for l in textwrap.wrap(base64.b64encode(open(f,'rb').read()).decode(),3000)]"
+          python -c "import base64,glob,textwrap,os;[print('B64[${{ matrix.exe }}-'+os.path.basename(f)+']:'+l) for f in sorted(glob.glob('shots/*.jpg')) for l in textwrap.wrap(base64.b64encode(open(f,'rb').read()).decode(),3000)]"
 
       - name: End-to-end paste test
         env:
           PYTHONIOENCODING: utf-8
         run: python tests/e2e_paste.py
 
+      - name: Windows 7 check (no DLL needs Windows 8+ APIs)
+        if: matrix.ucrt != ''
+        run: python tools/win7_check.py
+
       - name: Build exe
-        run: >
-          python -m PyInstaller --noconfirm --onefile --windowed
-          --name ${{ matrix.exe }} --icon assets/icon.ico
-          --add-data "assets;assets" main.py
+        run: |
+          $extra = @()
+          if ("${{ matrix.ucrt }}") {
+            # Windows 7 may lack the Universal C Runtime: ship it inside the exe
+            $d = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\Redist" -Recurse -Directory -ErrorAction SilentlyContinue |
+                 Where-Object { $_.FullName -match "ucrt\\DLLs\\${{ matrix.ucrt }}$" } | Select-Object -First 1
+            if ($d) { Write-Host "UCRT: $($d.FullName)"; $extra = @("--add-binary", "$($d.FullName)\*.dll;.") }
+            else { Write-Host "UCRT redist not found" }
+          }
+          python -m PyInstaller --noconfirm --onefile --windowed --name ${{ matrix.exe }} --icon assets/icon.ico --add-data "assets;assets" @extra main.py
+          if ($LASTEXITCODE) { exit 1 }
 
       - name: Check exe architecture
         run: python -c "import struct;d=open('dist/${{ matrix.exe }}.exe','rb').read(4096);o=struct.unpack_from('<I',d,0x3C)[0];m=struct.unpack_from('<H',d,o+4)[0];print('exe machine:',{0x14c:'x86 (32-bit)',0x8664:'x64 (64-bit)'}.get(m,hex(m)))"
@@ -89,8 +110,10 @@ jobs:
           make_latest: true
           body: |
             ## تحميل مباشر
-            - **NPASTE.exe** – ويندوز 64-bit (أغلب الحاسبات)
-            - **NPASTE-32bit.exe** – ويندوز 32-bit
+            - **NPASTE.exe** – ويندوز 10 / 11 – 64-bit (أغلب الحاسبات)
+            - **NPASTE-32bit.exe** – ويندوز 7 / 8 / 10 / 11 – 32-bit
+            - **NPASTE-Win7-64bit.exe** – ويندوز 7 / 8 – 64-bit
           files: |
             dist/NPASTE.exe
             dist/NPASTE-32bit.exe
+            dist/NPASTE-Win7-64bit.exe

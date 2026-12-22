@@ -4,6 +4,8 @@ Windows itself watches for the combination and tells us when it is pressed.
 There is no keyboard hook, nothing is blocked or replayed, so keys can never
 get "stuck" (the old `keyboard`-package hook could leave Ctrl/Alt held down).
 """
+
+from __future__ import annotations  # Python 3.8 (Windows 7) support
 import sys
 import threading
 

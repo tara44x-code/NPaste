@@ -6,6 +6,8 @@ replays a key – it copies the key code into a queue and returns at once.
 All the work happens in a separate thread. After a match, the word and the
 space are removed with Backspace and the snippet is pasted.
 """
+
+from __future__ import annotations  # Python 3.8 (Windows 7) support
 import os
 import queue
 import sys

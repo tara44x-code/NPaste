@@ -1,5 +1,7 @@
 """Colour themes + the Qt style sheet. `C` always holds the active palette."""
 
+from __future__ import annotations  # Python 3.8 (Windows 7) support
+
 THEMES = {
     "neon": {
         "BG": "#07070d", "PANEL": "#0e0e1a", "CARD": "#14142a", "CARD_HOVER": "#1c1c36",

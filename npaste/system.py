@@ -1,4 +1,6 @@
 """Windows integration: start-with-Windows, single instance, resource paths."""
+
+from __future__ import annotations  # Python 3.8 (Windows 7) support
 import os
 import sys
 

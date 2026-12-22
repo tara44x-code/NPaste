@@ -2,6 +2,8 @@
 
 Run:  pip install pillow && python tools/make_icon.py
 """
+
+from __future__ import annotations  # Python 3.8 (Windows 7) support
 import os
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter

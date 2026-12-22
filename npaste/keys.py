@@ -4,6 +4,8 @@ Hotkeys are stored as English names and registered by virtual-key code,
 so they work the same whether the keyboard layout is Arabic or English.
 """
 
+from __future__ import annotations  # Python 3.8 (Windows 7) support
+
 MOD_ORDER = ("ctrl", "alt", "shift", "win")
 MOD_SCANS = {"ctrl": (29,), "alt": (56,), "shift": (42, 54), "win": (91, 92)}
 ALIASES = {"control": "ctrl", "windows": "win", "left windows": "win",

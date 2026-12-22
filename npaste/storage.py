@@ -1,4 +1,6 @@
 """Saving / loading snippets to %APPDATA%/NPASTE/snippets.json."""
+
+from __future__ import annotations  # Python 3.8 (Windows 7) support
 import base64
 import json
 import os

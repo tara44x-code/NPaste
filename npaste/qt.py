@@ -5,6 +5,8 @@ back to PySide2 (Qt 5) and register it under the PySide6 names, filling in the
 few classes that moved between Qt 5 and Qt 6. The rest of the code can then
 keep importing from PySide6.
 """
+
+from __future__ import annotations  # Python 3.8 (Windows 7) support
 import sys
 
 try:

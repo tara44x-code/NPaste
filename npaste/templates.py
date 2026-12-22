@@ -2,6 +2,8 @@
 document based on that file (the original is never changed), with variables
 such as {التاريخ} filled in – also inside headers, footers and text boxes.
 """
+
+from __future__ import annotations  # Python 3.8 (Windows 7) support
 import glob
 import os
 import re

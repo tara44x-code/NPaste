@@ -9,6 +9,8 @@
 
     python tests/e2e_paste.py
 """
+
+from __future__ import annotations  # Python 3.8 (Windows 7) support
 import ctypes
 import os
 import sys

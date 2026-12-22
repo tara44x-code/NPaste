@@ -4,6 +4,8 @@
     python main.py --tray             start hidden next to the clock (used at Windows startup)
     python main.py --selftest DIR     builds the UI, checks the logic, saves screenshots
 """
+
+from __future__ import annotations  # Python 3.8 (Windows 7) support
 import os
 import sys
 import tempfile
