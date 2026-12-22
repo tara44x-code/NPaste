@@ -147,10 +147,10 @@ class Expander:
                 if n_code == 0 and w_param in (0x0100, 0x0104):      # WM_(SYS)KEYDOWN
                     k = ctypes.cast(l_param, ctypes.POINTER(KBDLLHOOKSTRUCT)).contents
                     if not self.busy and (self.accept_injected or not k.flags & 0x10):
-                        combo = _down(VK_CONTROL) or _down(VK_MENU) or _down(VK_LWIN) \
-                            or _down(VK_RWIN)
+                        win = _down(VK_LWIN) or _down(VK_RWIN)
+                        combo = _down(VK_CONTROL) or _down(VK_MENU) or win
                         self._q.put_nowait((k.vkCode, k.scanCode, _down(VK_SHIFT),
-                                            bool(_u.GetKeyState(0x14) & 1), combo))
+                                            bool(_u.GetKeyState(0x14) & 1), combo, win))
             except Exception:  # noqa: BLE001 - never let the hook fail
                 pass
             return _u.CallNextHookEx(None, n_code, w_param, l_param)
@@ -170,13 +170,13 @@ class Expander:
     # ------------------------------------------------------------ worker thread
     def _work(self):
         while True:
-            vk, scan, shift, caps, combo = self._q.get()
+            vk, scan, shift, caps, combo, win = self._q.get()
             try:
-                self._handle(vk, scan, shift, caps, combo)
+                self._handle(vk, scan, shift, caps, combo, win)
             except Exception:  # noqa: BLE001
                 self.word = ""
 
-    def _handle(self, vk, scan, shift, caps, combo):
+    def _handle(self, vk, scan, shift, caps, combo, win=False):
         """self.word holds the recent text of the current line (not just the
         current word), so that Backspace over a space brings the previous word
         back: typing «ادارية٢ », Backspace ×2, «١», Space still expands."""
@@ -186,9 +186,13 @@ class Expander:
         if hwnd != self._hwnd:               # switched window: start fresh
             self._hwnd = hwnd
             self.word = ""
-        if vk in VK_IGNORE:
+        if vk in VK_IGNORE or vk in VK_COMBO:
+            # a modifier on its own (also Alt+Shift / Ctrl+Shift used to switch
+            # the keyboard language in the middle of a word): keep the word
             return
-        if combo or vk in VK_COMBO:          # Ctrl/Alt/Win shortcut: not typing
+        if win and vk == VK_SPACE:           # Win+Space: language switch too
+            return
+        if combo:                            # Ctrl/Alt/Win + a key: a shortcut, not typing
             self.word = ""
             return
         if vk in TRIGGERS:
