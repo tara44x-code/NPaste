@@ -91,6 +91,14 @@ def bg(fn, *a):
     threading.Thread(target=fn, args=a, daemon=True).start()
 
 
+def _thread_error(args):
+    print("THREAD ERROR:", args.exc_type.__name__, args.exc_value, flush=True)
+
+
+threading.excepthook = _thread_error
+os.environ["NPASTE_DEBUG"] = "1"
+
+
 def main():
     # old (non-Unicode) programs read CF_TEXT: Arabic must be there in cp1256
     from npaste.clipboard import set_clipboard

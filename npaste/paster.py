@@ -14,6 +14,7 @@ from .clipboard import get_text, qt_html_to_fragment, restore_clipboard, set_cli
 from .textvars import render
 
 _lock = threading.Lock()
+_DEBUG = bool(__import__("os").environ.get("NPASTE_DEBUG"))
 
 VK_SHIFT, VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN, VK_V = 0x10, 0x11, 0x12, 0x5B, 0x5C, 0x56
 VK_LEFT, VK_RIGHT = 0x25, 0x27
@@ -77,6 +78,8 @@ def paste(text: str, qt_html: str | None = None, cursor_keys: str = "auto") -> N
         text, fragment, back, rtl = render(text, fragment, clipboard=previous or "")
         set_clipboard(text, fragment)
         time.sleep(0.05)
+        if _DEBUG:
+            print("paste: clipboard now", repr((get_text() or "")[:40]), flush=True)
         send_ctrl_v()
         if back:
             time.sleep(0.15)    # let the app finish inserting before moving
