@@ -31,8 +31,9 @@
 
 | ويندوز | الملف |
 |---|---|
-| 64-bit (أغلب الحاسبات) | `NPASTE.exe` |
-| 32-bit | `NPASTE-32bit.exe` |
+| 10 / 11 – 64-bit (أغلب الحاسبات) | `NPASTE.exe` |
+| 7 / 8 / 10 / 11 – 32-bit | `NPASTE-32bit.exe` |
+| 7 / 8 – 64-bit | `NPASTE-Win7-64bit.exe` |
 
 تعرف نوع ويندوز من: **Settings ← System ← About ← System type**.
 
