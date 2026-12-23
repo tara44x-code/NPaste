@@ -60,6 +60,44 @@ if sys.platform == "win32":
     def _down(vk):
         return bool(_u.GetAsyncKeyState(vk) & 0x8000)
 
+    # ---- Raw Input (mouse clicks). Windows *posts* these to us after the
+    # click happened, so unlike a mouse hook it can never slow the mouse down.
+    WNDPROC = ctypes.WINFUNCTYPE(LRESULT, wintypes.HWND, wintypes.UINT,
+                                 wintypes.WPARAM, wintypes.LPARAM)
+
+    class WNDCLASSW(ctypes.Structure):
+        _fields_ = [("style", wintypes.UINT), ("lpfnWndProc", WNDPROC),
+                    ("cbClsExtra", ctypes.c_int), ("cbWndExtra", ctypes.c_int),
+                    ("hInstance", wintypes.HINSTANCE), ("hIcon", wintypes.HICON),
+                    ("hCursor", wintypes.HANDLE), ("hbrBackground", wintypes.HBRUSH),
+                    ("lpszMenuName", wintypes.LPCWSTR), ("lpszClassName", wintypes.LPCWSTR)]
+
+    class RAWINPUTDEVICE(ctypes.Structure):
+        _fields_ = [("usUsagePage", wintypes.USHORT), ("usUsage", wintypes.USHORT),
+                    ("dwFlags", wintypes.DWORD), ("hwndTarget", wintypes.HWND)]
+
+    class RAWINPUTHEADER(ctypes.Structure):
+        _fields_ = [("dwType", wintypes.DWORD), ("dwSize", wintypes.DWORD),
+                    ("hDevice", wintypes.HANDLE), ("wParam", wintypes.WPARAM)]
+
+    _u.DefWindowProcW.argtypes = (wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
+    _u.DefWindowProcW.restype = LRESULT
+    _u.RegisterClassW.argtypes = (ctypes.POINTER(WNDCLASSW),)
+    _u.CreateWindowExW.argtypes = (wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPCWSTR,
+                                   wintypes.DWORD, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                                   ctypes.c_int, wintypes.HWND, wintypes.HMENU,
+                                   wintypes.HINSTANCE, wintypes.LPVOID)
+    _u.CreateWindowExW.restype = wintypes.HWND
+    _u.DestroyWindow.argtypes = (wintypes.HWND,)
+    _u.RegisterRawInputDevices.argtypes = (ctypes.POINTER(RAWINPUTDEVICE), wintypes.UINT,
+                                           wintypes.UINT)
+    _u.GetRawInputData.argtypes = (wintypes.HANDLE, wintypes.UINT, wintypes.LPVOID,
+                                   ctypes.POINTER(wintypes.UINT), wintypes.UINT)
+    _u.GetRawInputData.restype = wintypes.UINT
+    WM_INPUT, RID_INPUT, RIM_TYPEMOUSE, RIDEV_INPUTSINK = 0x00FF, 0x10000003, 0, 0x00000100
+    MOUSE_DOWN_FLAGS = 0x0001 | 0x0004 | 0x0010 | 0x0040 | 0x0100   # L, R, M, X1, X2 down
+    HWND_MESSAGE = wintypes.HWND(-3)
+
     def _foreground():
         hwnd = _u.GetForegroundWindow()
         pid = wintypes.DWORD()
@@ -159,6 +197,7 @@ class Expander:
 
         self._proc = HOOKPROC(proc)          # keep a reference or it gets collected
         hook = _u.SetWindowsHookExW(13, self._proc, _k.GetModuleHandleW(None), 0)  # WH_KEYBOARD_LL
+        mouse_wnd = self._watch_clicks()
         msg = wintypes.MSG()
         _u.PeekMessageW(ctypes.byref(msg), None, 0, 0, 0)
         self._hook_tid = _k.GetCurrentThreadId()
@@ -168,11 +207,58 @@ class Expander:
             _u.DispatchMessageW(ctypes.byref(msg))
         if hook:
             _u.UnhookWindowsHookEx(hook)
+        if mouse_wnd:
+            _u.DestroyWindow(mouse_wnd)
+
+    def _watch_clicks(self):
+        """A mouse click moves the cursor inside the document, so the remembered
+        word must start fresh. Uses Raw Input on a hidden message-only window."""
+        try:
+            hdr_size = ctypes.sizeof(RAWINPUTHEADER)
+
+            def wndproc(hwnd, msg, w_param, l_param):
+                if msg == WM_INPUT:
+                    try:
+                        size = wintypes.UINT(0)
+                        _u.GetRawInputData(l_param, RID_INPUT, None, ctypes.byref(size), hdr_size)
+                        buf = ctypes.create_string_buffer(size.value)
+                        if _u.GetRawInputData(l_param, RID_INPUT, buf, ctypes.byref(size),
+                                              hdr_size) == size.value:
+                            hdr = RAWINPUTHEADER.from_buffer_copy(buf.raw[:hdr_size])
+                            if hdr.dwType == RIM_TYPEMOUSE:
+                                # RAWMOUSE: usFlags (2) + padding (2) + usButtonFlags (2)
+                                flags = int.from_bytes(buf.raw[hdr_size + 4:hdr_size + 6], "little")
+                                if flags & MOUSE_DOWN_FLAGS and not self.busy:
+                                    self._q.put_nowait(("click",))
+                    except Exception:  # noqa: BLE001
+                        pass
+                return _u.DefWindowProcW(hwnd, msg, w_param, l_param)
+
+            self._wndproc = WNDPROC(wndproc)     # keep a reference
+            inst = _k.GetModuleHandleW(None)
+            wc = WNDCLASSW()
+            wc.lpfnWndProc = self._wndproc
+            wc.hInstance = inst
+            wc.lpszClassName = f"NPASTE_clicks_{id(self)}_{_k.GetCurrentThreadId()}"
+            _u.RegisterClassW(ctypes.byref(wc))
+            hwnd = _u.CreateWindowExW(0, wc.lpszClassName, None, 0, 0, 0, 0, 0,
+                                      HWND_MESSAGE, None, inst, None)
+            if not hwnd:
+                return None
+            rid = RAWINPUTDEVICE(1, 2, RIDEV_INPUTSINK, hwnd)     # generic desktop / mouse
+            _u.RegisterRawInputDevices(ctypes.byref(rid), 1, ctypes.sizeof(rid))
+            return hwnd
+        except Exception:  # noqa: BLE001 - free shortcuts still work without it
+            return None
 
     # ------------------------------------------------------------ worker thread
     def _work(self):
         while True:
-            vk, scan, shift, caps, combo, win = self._q.get()
+            event = self._q.get()
+            if event[0] == "click":
+                self.word = ""               # the cursor moved: start a fresh word
+                continue
+            vk, scan, shift, caps, combo, win = event
             try:
                 self._handle(vk, scan, shift, caps, combo, win)
             except Exception:  # noqa: BLE001

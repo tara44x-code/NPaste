@@ -87,6 +87,17 @@ def sample_fg():
         time.sleep(0.01)
 
 
+def click(widget):
+    """Real left click (injected) in the middle of a Qt widget."""
+    p = widget.mapToGlobal(widget.rect().center())
+    ratio = widget.devicePixelRatioF()
+    user32.SetCursorPos(int(p.x() * ratio), int(p.y() * ratio))
+    time.sleep(0.05)
+    user32.mouse_event(0x0002, 0, 0, 0, 0)   # left down
+    user32.mouse_event(0x0004, 0, 0, 0, 0)   # left up
+    time.sleep(0.15)
+
+
 def bg(fn, *a):
     threading.Thread(target=fn, args=a, daemon=True).start()
 
@@ -185,28 +196,33 @@ def main():
                                     key(0xA4, 0x38, True),
                                     tap(0x31, 0x02), tap(0x20, 0x39)))),
         (16000, lambda: (r.__setitem__("layout", box.text()), box.clear())),
-        (16100, lambda: bg(paste, "ab{cursor}cd")),
-        (18600, lambda: (r.__setitem__("cursor", (box.text(), box.cursorPosition())))),
-        (19100, lambda: focus(rich)),
-        (19600, lambda: bg(paste, "x", "<html><body><p>normal <b>BOLD</b></p></body></html>")),
-        (22100, lambda: r.__setitem__("rich", rich.toHtml())),
-        (22300, lambda: focus(box)),
+        # "abc" (no space) -> mouse click inside the box -> "sh1" Space: must expand
+        (16050, lambda: bg(lambda: (tap(0x41, 0x1E), tap(0x42, 0x30), tap(0x43, 0x2E),
+                                    click(box), tap(0x53, 0x1F), tap(0x48, 0x23),
+                                    tap(0x31, 0x02), tap(0x20, 0x39)))),
+        (19000, lambda: (r.__setitem__("click", box.text()), box.clear())),
+        (19100, lambda: bg(paste, "ab{cursor}cd")),
+        (21600, lambda: (r.__setitem__("cursor", (box.text(), box.cursorPosition())))),
+        (22100, lambda: focus(rich)),
+        (22600, lambda: bg(paste, "x", "<html><body><p>normal <b>BOLD</b></p></body></html>")),
+        (25100, lambda: r.__setitem__("rich", rich.toHtml())),
+        (25300, lambda: focus(box)),
         # quick-search palette case: bring ANOTHER program (Notepad) to the front
-        (22900, lambda: (r.__setitem__("fg_call", force_foreground(notepad_hwnd())),
+        (25900, lambda: (r.__setitem__("fg_call", force_foreground(notepad_hwnd())),
                          bg(sample_fg))),
-        (23500, lambda: bg(lambda: r.__setitem__("fg_ensure", ensure_foreground(notepad_hwnd())))),
-        (24700, lambda: (r.__setitem__("fg_after", get_foreground() == notepad_hwnd()),
+        (26500, lambda: bg(lambda: r.__setitem__("fg_ensure", ensure_foreground(notepad_hwnd())))),
+        (27700, lambda: (r.__setitem__("fg_after", get_foreground() == notepad_hwnd()),
                          r.__setitem__("fg_who", title(get_foreground())))),
-        (25300, lambda: (focus(box), box.clear())),
-        (25900, lambda: bg(type_fast)),
-        (30700, lambda: (r.__setitem__("typed", box.text()),
+        (28300, lambda: (focus(box), box.clear())),
+        (28900, lambda: bg(type_fast)),
+        (33700, lambda: (r.__setitem__("typed", box.text()),
                          r.__setitem__("stuck", [n for n, vk in (("Ctrl", 0x11), ("Alt", 0x12),
                                                 ("Shift", 0x10), ("Win", 0x5B))
                                                  if user32.GetAsyncKeyState(vk) & 0x8000]))),
         # exact copy («نسخة طبق الأصل»): capture -> clipboard changes -> paste the copy
-        (30900, lambda: (set_clipboard("something else"), focus(rich), rich.clear())),
-        (31500, lambda: bg(paste_clip, clip_cap)),
-        (34000, lambda: (r.__setitem__("clip", rich.toHtml()), app.quit())),
+        (33900, lambda: (set_clipboard("something else"), focus(rich), rich.clear())),
+        (34500, lambda: bg(paste_clip, clip_cap)),
+        (37000, lambda: (r.__setitem__("clip", rich.toHtml()), app.quit())),
     ]
     # PreciseTimer: by default Qt lets timers over 2 s drift by up to 5 %,
     # which can run neighbouring steps out of order
@@ -225,6 +241,8 @@ def main():
         "free shortcut": r.get("free") == TEXT,
         "free shortcut after fixing a typo": r.get("typo") == TEXT,
         "free shortcut across a language switch": r.get("layout") == TEXT,
+        "free shortcut after a mouse click": TEXT in r.get("click", "")
+        and "sh1" not in r.get("click", ""),
         "cursor marker": r.get("cursor") == ("abcd", 2),
         "formatted paste": "BOLD" in r.get("rich", "") and "font-weight:" in r.get("rich", ""),
         "focus switch to another program": bool(r.get("fg_after")),
